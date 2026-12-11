@@ -1,6 +1,6 @@
 {
   "name": "@popart/photoshop",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "type": "module",
   "description": "PopArt 2.5D: UXP panel for Photoshop 2022+ (Windows)",

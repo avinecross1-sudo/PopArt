@@ -86,3 +86,14 @@ input.num {
 .status { min-height: 16px; margin-top: 8px; color: var(--uxp-host-text-color-secondary, #aaa); }
 .status.err { color: #f87171; }
 .credit { margin-top: 12px; font-size: 10px; color: var(--uxp-host-text-color-secondary, #888); }
+
+.preview {
+  position: relative;
+  margin-bottom: 8px;
+  border: 1px solid var(--uxp-host-border-color, #555);
+  border-radius: 4px;
+  background: #e5e5e5;
+  cursor: pointer;
+}
+.preview canvas { display: block; width: 268px; height: 160px; }
+.preview-note { position: absolute; left: 6px; bottom: 4px; font-size: 10px; color: #555; }

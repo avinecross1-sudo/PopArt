@@ -135,3 +135,30 @@ export function placeFile(token: string): Desc {
 export function showColorPicker(hex: string): Desc {
   return { _obj: "showColorPicker", context: "PopArt", color: rgb(hex), dontRecord: true, forceNotify: true };
 }
+
+/** Select a layer, optionally adding it to the current layer selection. */
+export const selectLayerAdd = (id: number): Desc => ({
+  _obj: "select",
+  _target: [{ _ref: "layer", _id: id }],
+  selectionModifier: { _enum: "selectionModifierType", _value: "addToSelection" },
+  makeVisible: false,
+});
+
+/** Layer > Group Layers on the selected layers. The new group becomes the active layer. */
+export const groupSelected = (name: string): Desc => ({
+  _obj: "make",
+  _target: [{ _ref: "layerSection" }],
+  from: { _ref: "layer", _enum: "ordinal", _value: "targetEnum" },
+  using: { _obj: "layerSection", name },
+});
+
+/** Create Clipping Mask on the active layer (clips it to the layer below). */
+export const clipActive = (): Desc => ({ _obj: "groupEvent", _target: [{ _ref: "layer", _enum: "ordinal", _value: "targetEnum" }] });
+
+export const deleteLayer = (id: number): Desc => ({ _obj: "delete", _target: [{ _ref: "layer", _id: id }] });
+
+export const renameLayer = (id: number, name: string): Desc => ({
+  _obj: "set",
+  _target: [{ _ref: "layer", _id: id }],
+  to: { _obj: "layer", name },
+});

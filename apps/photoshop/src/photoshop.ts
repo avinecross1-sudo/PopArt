@@ -65,16 +65,48 @@ function findLayer(layers: any[], id: number): any | null {
   return null;
 }
 
-/** The PopArt result group a layer belongs to (itself or an ancestor), if any. */
+export const RESULT_PREFIX = "PopArt · ";
+/** Names of the layers the plugin creates, so the user's own layer can be told apart inside a result group. */
+const GENERATED = /^(Shadow|Body|Body base|Front|Side \d+|Bevel (light|shade) \d+%|PopArt calibration)$/;
+
+function contains(group: any, id: number): boolean {
+  return !!findLayer(group?.layers ?? [], id);
+}
+
+/**
+ * The PopArt result a layer belongs to (the result group itself, the original layer inside it,
+ * or any generated layer). Uses the saved link first, then falls back to the layer structure,
+ * so results made in an earlier session or with a lost link are still found.
+ */
 function resultFor(doc: any, layer: any): { group: number; source: number } | null {
+  const chain: any[] = [];
+  for (let l = layer; l; l = l.parent) {
+    if (l.id === undefined || l === doc) break;
+    chain.push(l);
+  }
   const m = loadResults();
-  const ids = new Set<number>();
-  for (let l = layer; l && l.id !== undefined; l = l.parent) ids.add(l.id);
   for (const [k, v] of Object.entries(m)) {
     if (!k.startsWith(`${doc.id}:`)) continue;
-    if (ids.has(v.group) || ids.has(v.source)) return v;
+    const g = findLayer(doc.layers, v.group);
+    if (!g || !contains(g, v.source)) { delete m[k]; continue; } // stale link
+    if (chain.some((l) => l.id === v.group || l.id === v.source)) { saveResults(m); return v; }
   }
-  return null;
+  saveResults(m);
+  const g = chain.find((l) => l.layers && String(l.name).startsWith(RESULT_PREFIX));
+  if (!g) return null;
+  const src = findSource(g);
+  return src ? { group: g.id, source: src.id } : null;
+}
+
+/** The user's own layer inside a result group: the one leaf layer that isn't one we generate. */
+function findSource(group: any): any | null {
+  const leaves: any[] = [];
+  const walk = (ls: any[]) => ls.forEach((l) => (l.layers ? walk(l.layers) : leaves.push(l)));
+  walk(group.layers ?? []);
+  const own = leaves.filter((l) => !GENERATED.test(String(l.name)));
+  if (own.length) return own[0];
+  // the user's layer is literally called "Shadow" or similar: the front sits just under the first bevel / on top of the body
+  return leaves.find((l) => !/^(Bevel|Side|Body base|Shadow$)/.test(String(l.name))) ?? null;
 }
 
 // ---------------------------------------------------------------- reading the source
@@ -198,7 +230,7 @@ async function pathScale(doc: any): Promise<number> {
     const b = layer.boundsNoEffects ?? layer.bounds;
     const w = Number(b.right) - Number(b.left);
     if (w > 0 && Math.abs(w - s) > Math.max(1, s * 0.02)) scale = s / w;
-    await layer.delete();
+    await play([D.deleteLayer(id)]);
   }
   calibration.set(doc.id, scale);
   return scale;
@@ -220,7 +252,7 @@ async function placeSvg(doc: any, svg: string, box: { x: number; y: number; w: n
   const token = fs.createSessionToken(file);
   await play([D.placeFile(token)]);
   const layer = doc.activeLayers[0];
-  layer.name = name;
+  await play([D.renameLayer(layer.id, name)]);
   const b = layer.boundsNoEffects ?? layer.bounds;
   const bw = Number(b.right) - Number(b.left), bh = Number(b.bottom) - Number(b.top);
   if (bw > 0 && bh > 0) {
@@ -231,17 +263,25 @@ async function placeSvg(doc: any, svg: string, box: { x: number; y: number; w: n
   return layer;
 }
 
-async function group(doc: any, layers: any[], name: string): Promise<any> {
-  const g = await doc.groupLayers(layers);
-  g.name = name;
-  return g;
+/** Group layers (by id) with Photoshop's own Group Layers command; returns the new group's id. */
+async function group(ids: number[], name: string): Promise<number> {
+  const res = await play([D.selectLayer(ids[0]), ...ids.slice(1).map(D.selectLayerAdd), D.groupSelected(name), D.getActiveLayerId()]);
+  const id = res[res.length - 1]?.layerID;
+  if (id === undefined) throw new Error("Photoshop did not create the group.");
+  return id;
 }
 
-async function removeResult(doc: any, source: any, res: { group: number; source: number }) {
+/** Take the original layer out of the result group (it lands where the group was), then delete the group. */
+async function removeResult(doc: any, res: { group: number; source: number }) {
   const g = findLayer(doc.layers, res.group);
   if (!g) return;
-  if (source) source.move(g, constants.ElementPlacement.PLACEBEFORE); // take the front layer out first
-  await g.delete();
+  const source = findLayer(doc.layers, res.source);
+  if (source && contains(g, source.id)) source.move(g, constants.ElementPlacement.PLACEBEFORE);
+  const still = findLayer(doc.layers, res.source);
+  if (still && contains(findLayer(doc.layers, res.group), still.id)) {
+    throw new Error("Could not move the original layer out of the PopArt group, so nothing was deleted.");
+  }
+  await play([D.deleteLayer(res.group)]);
 }
 
 /** Run inside one history step. */
@@ -280,7 +320,7 @@ export async function applyToSelection(params: PopParams, opts: ApplyOptions): P
     const kind = kindFromDescriptor(d);
     if (kind === "group") throw new Error("Select a single layer, not a group.");
 
-    if (prev) await removeResult(doc, source, prev);
+    if (prev) await removeResult(doc, prev);
 
     const shape = normalize(await readSourceShape(doc, sourceId, kind, notes));
     if (!shape.length) throw new Error("The layer has no outline to extrude (is it empty?).");
@@ -295,48 +335,118 @@ export async function applyToSelection(params: PopParams, opts: ApplyOptions): P
 
     // Shape layers are drawn through the Work Path; keep the user's own and put it back afterwards.
     const savedWorkPath = await saveWorkPath();
+    const created: number[] = []; // layers and groups made by this Apply, for clean-up if it fails
     try {
       await play([D.selectLayer(sourceId)]);
       const scale = await pathScale(doc);
       await play([D.selectLayer(sourceId)]);
 
       // Every new layer lands above the active one, so creation order is bottom-to-top.
-      const shadowLayers: any[] = [];
-      const bodyLayers: any[] = [];
-      const bevelLayers: any[] = [];
-      if (plan.shadow) shadowLayers.push(await createLayer(doc, plan.shadow, scale));
-      for (const spec of plan.body) bodyLayers.push(await createLayer(doc, spec, scale));
-      if (plan.bodySvg && plan.bodySvgBox) bodyLayers.push(await placeSvg(doc, plan.bodySvg, plan.bodySvgBox, "Body"));
+      const make = async (spec: LayerSpec) => { const l = await createLayer(doc, spec, scale); created.push(l.id); return l.id as number; };
+      const shadowIds: number[] = [];
+      const bodyIds: number[] = [];
+      const bevelIds: number[] = [];
+      if (plan.shadow) shadowIds.push(await make(plan.shadow));
+      for (const spec of plan.body) bodyIds.push(await make(spec));
+      if (plan.bodySvg && plan.bodySvgBox) {
+        const l = await placeSvg(doc, plan.bodySvg, plan.bodySvgBox, "Body");
+        created.push(l.id);
+        bodyIds.push(l.id);
+      }
 
       // Front layer goes on top of the body, the bevel above it, clipped.
-      const top = bodyLayers[bodyLayers.length - 1] ?? shadowLayers[0];
-      if (top) source.move(top, constants.ElementPlacement.PLACEBEFORE);
+      const topId = bodyIds[bodyIds.length - 1] ?? shadowIds[0];
+      if (topId !== undefined) source.move(findLayer(doc.layers, topId), constants.ElementPlacement.PLACEBEFORE);
       await play([D.selectLayer(sourceId)]);
-      for (const spec of plan.bevel) bevelLayers.push(await createLayer(doc, spec, scale));
-      for (const l of bevelLayers) l.isClippingMask = true;
+      for (const spec of plan.bevel) bevelIds.push(await make(spec));
+      for (const id of bevelIds) await play([D.selectLayer(id), D.clipActive()]);
 
-      const title = `PopArt · ${source.name}`;
-      let result: any;
+      const title = `${RESULT_PREFIX}${source.name}`;
+      const grp = async (ids: number[], name: string) => { const id = await group(ids, name); created.push(id); return id; };
+      let resultId: number;
       if (params.outputMode === "split") {
-        const parts: any[] = [];
-        if (shadowLayers.length) parts.push(await group(doc, shadowLayers, "Shadow"));
-        if (bodyLayers.length) parts.push(await group(doc, bodyLayers, "Body"));
-        parts.push(await group(doc, [source, ...bevelLayers], "Front"));
-        result = await group(doc, parts, title);
+        const parts: number[] = [];
+        if (shadowIds.length) parts.push(await grp(shadowIds, "Shadow"));
+        if (bodyIds.length) parts.push(await grp(bodyIds, "Body"));
+        parts.push(await grp([sourceId, ...bevelIds], "Front"));
+        resultId = await grp(parts, title);
       } else {
-        result = await group(doc, [...shadowLayers, ...bodyLayers, source, ...bevelLayers], title);
+        resultId = await grp([...shadowIds, ...bodyIds, sourceId, ...bevelIds], title);
       }
 
       const m = loadResults();
-      m[`${doc.id}:${sourceId}`] = { group: result.id, source: sourceId };
+      m[`${doc.id}:${sourceId}`] = { group: resultId, source: sourceId };
       saveResults(m);
       await play([D.selectLayer(sourceId)]);
 
       return { layers: layerCount(plan), faces: scene.body.faces.length, bodyAs, ms: Date.now() - t0, notes };
+    } catch (e) {
+      await rollback(doc, sourceId, created);
+      throw e;
     } finally {
       await restoreWorkPath(savedWorkPath);
     }
   });
+}
+
+/** Delete whatever a failed Apply made, keeping the user's layer. */
+async function rollback(doc: any, sourceId: number, created: number[]) {
+  for (const id of [...created].reverse()) {
+    try {
+      const l = findLayer(doc.layers, id);
+      if (!l) continue;
+      const src = findLayer(doc.layers, sourceId);
+      if (l.layers && src && contains(l, sourceId)) src.move(l, constants.ElementPlacement.PLACEBEFORE);
+      await play([D.deleteLayer(id)]);
+    } catch { /* keep cleaning up */ }
+  }
+  try { await play([D.selectLayer(sourceId)]); } catch { /* source gone */ }
+}
+
+function colorFrom(c: any): string | undefined {
+  if (!c || c.red === undefined) return undefined;
+  return toHex({ r: c.red, g: c.grain ?? c.green ?? 0, b: c.blue });
+}
+
+/** Best guess at how the front looks: text colour or shape fill colour. */
+function frontColorOf(d: any): string | undefined {
+  try {
+    if (d.textKey) return colorFrom(d.textKey.textStyleRange?.[0]?.textStyle?.color);
+    return colorFrom(d.adjustment?.[0]?.color);
+  } catch {
+    return undefined;
+  }
+}
+
+export interface SelectionShape { layerId: number; shape: Shape; frontColor?: string }
+
+/**
+ * Read the selected layer's outline for the panel preview. Runs modal but rolls every change back
+ * (no History step, the Work Path is untouched).
+ */
+export async function readSelectionShape(): Promise<SelectionShape | null> {
+  const doc = app.activeDocument;
+  const active = doc?.activeLayers?.[0];
+  if (!active) return null;
+  const res = resultFor(doc, active);
+  const sourceId = res ? res.source : active.id;
+  let out: SelectionShape | null = null;
+  await core.executeAsModal(
+    async (ctx: any) => {
+      const h = await ctx.hostControl.suspendHistory({ documentID: doc.id, name: "PopArt preview" });
+      try {
+        const d = await layerDescriptor(sourceId);
+        const kind = kindFromDescriptor(d);
+        if (kind === "group" || kind === "none") return;
+        const shape = normalize(await readSourceShape(doc, sourceId, kind, []));
+        out = { layerId: sourceId, shape, frontColor: frontColorOf(d) };
+      } finally {
+        await ctx.hostControl.resumeHistory(h, false); // discard: reading must not change the document
+      }
+    },
+    { commandName: "PopArt preview" },
+  );
+  return out;
 }
 
 /** Remove the PopArt result for the selection and leave the original layer where the group was. */
@@ -348,7 +458,7 @@ export async function removeFromSelection(): Promise<boolean> {
     const res = resultFor(doc, active);
     if (!res) return false;
     const source = findLayer(doc.layers, res.source);
-    await removeResult(doc, source, res);
+    await removeResult(doc, res);
     const m = loadResults();
     delete m[`${doc.id}:${res.source}`];
     saveResults(m);
@@ -368,6 +478,16 @@ export async function pickColor(hex: string): Promise<string | null> {
     out = toHex({ r: c.red, g, b: c.blue });
   }, { commandName: "Pick colour" });
   return out;
+}
+
+/** Id of the active layer (and document), for cheap change checks. */
+export function activeKey(): string {
+  try {
+    const doc = app.activeDocument;
+    return doc ? `${doc.id}:${doc.activeLayers?.[0]?.id ?? ""}` : "";
+  } catch {
+    return "";
+  }
 }
 
 export function onSelectionChange(cb: () => void) {

@@ -1,6 +1,8 @@
 /** Panel UI. Plain DOM so it runs on UXP in Photoshop 2022 and later. */
 import { DEFAULT_PARAMS, PRESETS, RANGES, withPreset, type PopParams, type PresetId } from "@popart/engine";
-import { applyToSelection, describeSelection, onSelectionChange, pickColor, removeFromSelection } from "./photoshop";
+import { applyToSelection, describeSelection, onSelectionChange, pickColor, readSelectionShape, removeFromSelection, activeKey } from "./photoshop";
+import { drawPreview, sampleShape } from "./preview";
+import type { Shape } from "@popart/engine";
 
 const PARAMS_KEY = "popart.params.v1";
 const UI_KEY = "popart.ui.v1";
@@ -77,9 +79,68 @@ async function apply() {
   }
 }
 
+// ------------------------------------------------------------ preview (Photoshop 2023+, UXP canvas)
+
+let previewCtx: any = null;
+let previewShape: Shape = sampleShape();
+let previewFront: string | undefined;
+let previewLayer = -1;
+let previewQueued = false;
+
+function setupPreview() {
+  const canvas = $("preview") as HTMLCanvasElement;
+  try { previewCtx = canvas.getContext ? canvas.getContext("2d") : null; } catch { previewCtx = null; }
+  if (!previewCtx) { $("previewBox").style.display = "none"; return; } // Photoshop 2022: no canvas
+  $("previewBox").addEventListener("click", () => { previewLayer = -1; readPreviewShape(); });
+  drawNow();
+}
+
+function drawNow() {
+  previewQueued = false;
+  if (!previewCtx) return;
+  try {
+    const canvas = $("preview") as HTMLCanvasElement;
+    drawPreview(previewCtx, previewShape, params, { width: canvas.width, height: canvas.height, frontFill: previewFront ?? params.frontColor });
+  } catch (e) {
+    $("previewNote").textContent = `Preview failed: ${String((e as Error)?.message ?? e)}`;
+  }
+}
+
+function redraw() {
+  if (!previewCtx || previewQueued) return;
+  previewQueued = true;
+  setTimeout(drawNow, 16);
+}
+
+let reading = false;
+async function readPreviewShape() {
+  if (!previewCtx || reading || busy) return;
+  reading = true;
+  try {
+    const r = await readSelectionShape();
+    if (r && r.shape.length) {
+      previewShape = r.shape;
+      previewFront = r.frontColor;
+      previewLayer = r.layerId;
+      $("previewNote").textContent = "";
+    } else {
+      previewShape = sampleShape();
+      previewFront = undefined;
+      previewLayer = -1;
+      $("previewNote").textContent = "Sample shape";
+    }
+  } catch {
+    /* keep the last preview */
+  } finally {
+    reading = false;
+    drawNow();
+  }
+}
+
 let liveTimer: ReturnType<typeof setTimeout> | null = null;
 function changed() {
   localStorage.setItem(PARAMS_KEY, JSON.stringify(params));
+  redraw();
   if (!ui.live) return;
   if (liveTimer) clearTimeout(liveTimer);
   liveTimer = setTimeout(apply, 450);
@@ -251,8 +312,21 @@ function init() {
     refreshSource();
   });
 
-  try { onSelectionChange(() => { if (!busy) refreshSource(); }); } catch { /* older host */ }
+  setupPreview();
+  // Our own reads and applies fire select/make events too; only react when the active layer really changed.
+  let lastKey = activeKey();
+  try {
+    onSelectionChange(() => {
+      if (busy || reading) return;
+      const k = activeKey();
+      if (k === lastKey) return;
+      lastKey = k;
+      refreshSource();
+      readPreviewShape();
+    });
+  } catch { /* older host */ }
   refreshSource();
+  readPreviewShape();
 }
 
 init();

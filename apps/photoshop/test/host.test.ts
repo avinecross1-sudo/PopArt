@@ -47,11 +47,12 @@ class FakeDoc {
   resolution = 144;
   layers: FakeLayer[] = [];
   active: FakeLayer | null = null;
+  selected: FakeLayer[] = [];
   workPath: any = null;
   get activeLayers() { return this.active ? [this.active] : []; }
   add(l: FakeLayer, parent: Parent = this, index = 0) { l.parent = parent; parent.layers!.splice(index, 0, l); return l; }
-  async groupLayers(ls: FakeLayer[]) {
-    const g = new FakeLayer("Group", 7);
+  groupSync(ls: FakeLayer[], name: string) {
+    const g = new FakeLayer(name, 7);
     const first = ls[0];
     const parent = first.parent;
     const top = Math.min(...ls.map((l) => l.siblings.indexOf(l)));
@@ -75,8 +76,10 @@ function find(list: FakeLayer[], id: number): FakeLayer | null {
   return null;
 }
 
+let failOn = "";
 function play(d: any): any {
   const t = d._target ?? [];
+  if (failOn && d._obj === failOn) throw new Error(`simulated failure in ${failOn}`);
   log.push(d._obj);
   switch (d._obj) {
     case "get":
@@ -91,20 +94,38 @@ function play(d: any): any {
       if (t[0]?._property === "layerID") return { layerID: doc.active!.id };
       if (t[0]?._value === "vectorMask") return { pathContents: doc.active!.path };
       throw new Error("unknown get");
-    case "select":
-      doc.active = find(doc.layers, t[0]._id);
+    case "select": {
+      const l = find(doc.layers, t[0]._id)!;
+      doc.selected = d.selectionModifier ? [...doc.selected, l] : [l];
+      doc.active = l;
       return {};
+    }
+    case "groupEvent": {
+      const a = doc.active!;
+      const below = a.siblings[a.siblings.indexOf(a) + 1];
+      if (!below) throw new Error("nothing to clip to");
+      a.isClippingMask = true;
+      return {};
+    }
     case "set":
       if (t[0]?._property === "workPath") { doc.workPath = d.to; return {}; }
+      if (t[0]?._id !== undefined && d.to?.name) { find(doc.layers, t[0]._id)!.name = d.to.name; return {}; }
       if (d.to?.opacity) doc.active!.opacity = d.to.opacity._value;
       if (d.to?.vectorMaskFeather) doc.active!.feather = d.to.vectorMaskFeather._value;
       return {};
     case "delete":
+      if (t[0]?._ref === "layer") { find(doc.layers, t[0]._id)!.delete(); return {}; }
       doc.workPath = null;
       return {};
     case "make": {
       if (t[0]?._ref === "path") {
         doc.workPath = doc.active!.extra.glyphs;
+        return {};
+      }
+      if (t[0]?._ref === "layerSection") {
+        const g = (doc as any).groupSync(doc.selected, d.using.name);
+        doc.active = g;
+        doc.selected = [g];
         return {};
       }
       const a = doc.active!;
@@ -194,6 +215,24 @@ describe("Photoshop glue against a fake host", () => {
     expect(r.bodyAs).toBe("smartObject");
     expect(names(doc.layers)).toEqual(["PopArt · POP", "Background"]);
     expect(names(doc.layers[0].layers)).toContain("Body");
+  });
+
+  it("finds an earlier result by its structure when the saved link is gone", async () => {
+    store.clear();
+    doc.active = doc.layers[0].layers!.find((l) => l.name.startsWith("Side")) ?? doc.layers[0];
+    await ps.applyToSelection({ ...DEFAULT_PARAMS, outputMode: "split" }, { bodyAs: "shapes", maxFaceLayers: 300 });
+    expect(names(doc.layers)).toEqual(["PopArt · POP", "Background"]);
+  });
+
+  it("cleans up everything it made when Apply fails partway", async () => {
+    const before = JSON.stringify(names(doc.layers));
+    failOn = "groupEvent";
+    await expect(ps.applyToSelection({ ...DEFAULT_PARAMS, outputMode: "merged" }, { bodyAs: "shapes", maxFaceLayers: 300 })).rejects.toThrow();
+    failOn = "";
+    // the old result was replaced by nothing: only the user's layer and the background remain
+    expect(names(doc.layers)).toEqual(["POP", "Background"]);
+    expect(before).toContain("PopArt");
+    await ps.applyToSelection({ ...DEFAULT_PARAMS, outputMode: "merged" }, { bodyAs: "shapes", maxFaceLayers: 300 });
   });
 
   it("removes the result and puts the text back", async () => {

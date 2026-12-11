@@ -7,7 +7,7 @@ A UXP panel for **Photoshop 2022 (23.0) and later on Windows**. It reads the sel
 
 ## Install
 
-**Quick (packaged):** double-click `popart-photoshop-0.2.0.ccx`. Creative Cloud installs it; then open
+**Quick (packaged):** double-click `popart-photoshop-0.2.1.ccx`. Creative Cloud installs it; then open
 **Plugins > PopArt 2.5D**. (Creative Cloud warns that the plugin isn't from the Marketplace.)
 
 **From source (for development):**
@@ -25,9 +25,13 @@ In **UXP Developer Tool** (install it from Creative Cloud): *Add Plugin* > pick 
 
 1. Select a **text layer**, a **shape layer**, or a **pixel layer** (logos, cutouts).
 2. Set the angle pad (direction and depth), perspective, colours, light, bevel and shadow, or pick a preset.
-3. Press **Apply**. With **Live** on, every change re-applies after a short pause.
+3. Watch the **preview box** at the top (Photoshop 2023 and later; hidden on 2022). It redraws as you change
+   anything. Click it to re-read the layer after you edit the text or shape.
+4. Press **Apply**. With **Live** on, every change re-applies in the document after a short pause.
 
-Apply again with the original layer *or* the result group selected to replace the result. **Remove** deletes the
+Apply again with the original layer, the result group, or any layer inside it selected to replace the result. A result
+is recognised by its group name (`PopArt · …`), so this also works on files from an earlier session. If an Apply
+fails halfway, everything it made is deleted again. **Remove** deletes the
 result and puts the original layer back. Each Apply is one step in History.
 
 ### What gets written
@@ -71,6 +75,7 @@ grouping, clipping, re-apply, remove, Work Path clean-up). These depend on Photo
 
 ```
 src/main.ts         panel UI (angle pad, sliders, presets, colours, output options)
+src/preview.ts      preview box drawn with the small canvas subset UXP supports
 src/photoshop.ts    everything that talks to Photoshop (read source, create layers, group, remove)
 src/plan.ts         engine scene -> list of layers to create (pure)
 src/descriptors.ts  batchPlay descriptors (pure)
