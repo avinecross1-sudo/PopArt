@@ -7,7 +7,7 @@ A UXP panel for **Photoshop 2022 (23.0) and later on Windows**. It reads the sel
 
 ## Install
 
-**Quick (packaged):** double-click `popart-photoshop-0.2.1.ccx`. Creative Cloud installs it; then open
+**Quick (packaged):** double-click `popart-photoshop-0.2.2.ccx`. Creative Cloud installs it; then open
 **Plugins > PopArt 2.5D**. (Creative Cloud warns that the plugin isn't from the Marketplace.)
 
 **From source (for development):**
@@ -43,8 +43,9 @@ result and puts the original layer back. Each Apply is one step in History.
 | Front | **your original layer, untouched** (live text stays live text) | as before |
 | Bevel | a few shape layers (white and black facets grouped by opacity), **clipped** to the front | paths, opacity |
 
-**Merged** puts all of it in one group `PopArt · <layer name>`. **Split** makes that group hold three groups:
-*Shadow*, *Body* and *Front*.
+**Merged** bakes all of it into **one Smart Object layer**, `PopArt · <layer name>`. Double-click it to edit the
+parts inside. Your original layer stays, hidden, right below it, so Apply and Remove can rebuild from it.
+**Split** gives a group `PopArt · <layer name>` with three groups inside: *Shadow*, *Body* and *Front* (your original layer).
 
 **Body: Smart Object** places the body as one vector Smart Object (the same SVG the playground exports) instead of
 separate face layers. Use it for very detailed shapes; the plugin switches to it on its own above 300 faces.

@@ -88,14 +88,27 @@ function resultFor(doc: any, layer: any): { group: number; source: number } | nu
   for (const [k, v] of Object.entries(m)) {
     if (!k.startsWith(`${doc.id}:`)) continue;
     const g = findLayer(doc.layers, v.group);
-    if (!g || !contains(g, v.source)) { delete m[k]; continue; } // stale link
+    if (!g || !linked(doc, g, v.source)) { delete m[k]; continue; } // stale link
     if (chain.some((l) => l.id === v.group || l.id === v.source)) { saveResults(m); return v; }
   }
   saveResults(m);
   const g = chain.find((l) => l.layers && String(l.name).startsWith(RESULT_PREFIX));
-  if (!g) return null;
-  const src = findSource(g);
-  return src ? { group: g.id, source: src.id } : null;
+  if (g) {
+    const src = findSource(g);
+    return src ? { group: g.id, source: src.id } : null;
+  }
+  // Merged result: a Smart Object "PopArt · <name>" with the hidden original right below it.
+  const sibs: any[] = layer.parent?.layers ?? doc.layers;
+  const i = sibs.findIndex((l: any) => l.id === layer.id);
+  const isMerged = (l: any) => l && !l.layers && String(l.name).startsWith(RESULT_PREFIX);
+  if (isMerged(layer) && sibs[i + 1] && !sibs[i + 1].layers) return { group: layer.id, source: sibs[i + 1].id };
+  if (i > 0 && isMerged(sibs[i - 1]) && String(sibs[i - 1].name) === RESULT_PREFIX + layer.name) return { group: sibs[i - 1].id, source: layer.id };
+  return null;
+}
+
+/** A saved link still holds: the group contains the original (Split) or sits next to it as a Smart Object (Merged). */
+function linked(doc: any, g: any, sourceId: number): boolean {
+  return g.layers ? contains(g, sourceId) : !!findLayer(doc.layers, sourceId);
 }
 
 /** The user's own layer inside a result group: the one leaf layer that isn't one we generate. */
@@ -275,6 +288,12 @@ async function group(ids: number[], name: string): Promise<number> {
 async function removeResult(doc: any, res: { group: number; source: number }) {
   const g = findLayer(doc.layers, res.group);
   if (!g) return;
+  if (!g.layers) {
+    // Merged: the result is one Smart Object and the original waits hidden beside it
+    await play([D.deleteLayer(res.group)]);
+    if (findLayer(doc.layers, res.source)) await play([D.showLayer(res.source)]);
+    return;
+  }
   const source = findLayer(doc.layers, res.source);
   if (source && contains(g, source.id)) source.move(g, constants.ElementPlacement.PLACEBEFORE);
   const still = findLayer(doc.layers, res.source);
@@ -339,6 +358,17 @@ export async function applyToSelection(params: PopParams, opts: ApplyOptions): P
     try {
       await play([D.selectLayer(sourceId)]);
       const scale = await pathScale(doc);
+
+      // Merged bakes everything into one Smart Object, so it works on a copy and keeps the original hidden beside it.
+      const merged = params.outputMode !== "split";
+      let frontId = sourceId;
+      if (merged) {
+        const r = await play([D.duplicateLayer(sourceId), D.getActiveLayerId()]);
+        frontId = r[r.length - 1]?.layerID;
+        if (frontId === undefined) throw new Error("Photoshop did not duplicate the layer.");
+        created.push(frontId);
+      }
+      const front = findLayer(doc.layers, frontId);
       await play([D.selectLayer(sourceId)]);
 
       // Every new layer lands above the active one, so creation order is bottom-to-top.
@@ -356,28 +386,33 @@ export async function applyToSelection(params: PopParams, opts: ApplyOptions): P
 
       // Front layer goes on top of the body, the bevel above it, clipped.
       const topId = bodyIds[bodyIds.length - 1] ?? shadowIds[0];
-      if (topId !== undefined) source.move(findLayer(doc.layers, topId), constants.ElementPlacement.PLACEBEFORE);
-      await play([D.selectLayer(sourceId)]);
+      if (topId !== undefined) front.move(findLayer(doc.layers, topId), constants.ElementPlacement.PLACEBEFORE);
+      await play([D.selectLayer(frontId)]);
       for (const spec of plan.bevel) bevelIds.push(await make(spec));
       for (const id of bevelIds) await play([D.selectLayer(id), D.clipActive()]);
 
       const title = `${RESULT_PREFIX}${source.name}`;
       const grp = async (ids: number[], name: string) => { const id = await group(ids, name); created.push(id); return id; };
       let resultId: number;
-      if (params.outputMode === "split") {
+      if (!merged) {
         const parts: number[] = [];
         if (shadowIds.length) parts.push(await grp(shadowIds, "Shadow"));
         if (bodyIds.length) parts.push(await grp(bodyIds, "Body"));
         parts.push(await grp([sourceId, ...bevelIds], "Front"));
         resultId = await grp(parts, title);
       } else {
-        resultId = await grp([...shadowIds, ...bodyIds, sourceId, ...bevelIds], title);
+        const groupId = await grp([...shadowIds, ...bodyIds, frontId, ...bevelIds], title);
+        const r = await play([D.selectLayer(groupId), D.convertToSmartObject(), D.getActiveLayerId()]);
+        resultId = r[r.length - 1]?.layerID;
+        if (resultId === undefined) throw new Error("Photoshop did not make the Smart Object.");
+        created.push(resultId);
+        await play([D.renameLayer(resultId, title), D.hideLayer(sourceId)]);
       }
 
       const m = loadResults();
       m[`${doc.id}:${sourceId}`] = { group: resultId, source: sourceId };
       saveResults(m);
-      await play([D.selectLayer(sourceId)]);
+      await play([D.selectLayer(merged ? resultId : sourceId)]);
 
       return { layers: layerCount(plan), faces: scene.body.faces.length, bodyAs, ms: Date.now() - t0, notes };
     } catch (e) {
@@ -400,7 +435,7 @@ async function rollback(doc: any, sourceId: number, created: number[]) {
       await play([D.deleteLayer(id)]);
     } catch { /* keep cleaning up */ }
   }
-  try { await play([D.selectLayer(sourceId)]); } catch { /* source gone */ }
+  try { await play([D.showLayer(sourceId), D.selectLayer(sourceId)]); } catch { /* source gone */ }
 }
 
 function colorFrom(c: any): string | undefined {

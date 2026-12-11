@@ -14,6 +14,7 @@ class FakeLayer {
   id = nextId++;
   parent!: Parent;
   isClippingMask = false;
+  visible = true;
   opacity = 100;
   feather = 0;
   path: any = null;
@@ -135,6 +136,26 @@ function play(d: any): any {
       doc.active = l;
       return {};
     }
+    case "duplicate": {
+      const src = find(doc.layers, t[0]._id)!;
+      const l = new FakeLayer(`${src.name} copy`, src.layerKind, src.extra);
+      l.path = src.path;
+      doc.add(l, src.parent, src.siblings.indexOf(src));
+      doc.active = l;
+      return {};
+    }
+    case "newPlacedLayer": {
+      const g = doc.active!;
+      const so = new FakeLayer(g.name, 5, { contents: g.layers });
+      doc.add(so, g.parent, g.siblings.indexOf(g));
+      g.detach();
+      doc.active = so;
+      return {};
+    }
+    case "hide":
+    case "show":
+      find(doc.layers, d.null[0]._id)!.visible = d._obj === "show";
+      return {};
     case "placeEvent": {
       const a = doc.active!;
       const l = new FakeLayer("placed", 5);
@@ -182,44 +203,53 @@ function setupDoc() {
 const names = (ls: FakeLayer[] | undefined) => (ls ?? []).map((l) => l.name);
 
 describe("Photoshop glue against a fake host", () => {
-  it("applies in merged mode: one group, body below the live text, bevel clipped above it", async () => {
+  it("applies in merged mode: one Smart Object, original kept hidden below it", async () => {
     const { text } = setupDoc();
     const r = await ps.applyToSelection({ ...DEFAULT_PARAMS, outputMode: "merged" }, { bodyAs: "shapes", maxFaceLayers: 300 });
-    expect(names(doc.layers)).toEqual(["PopArt · POP", "Background"]);
-    const g = doc.layers[0];
-    const kids = names(g.layers);
-    const ti = kids.indexOf("POP");
+    expect(names(doc.layers)).toEqual(["PopArt · POP", "POP", "Background"]);
+    expect(doc.layers[0].layerKind).toBe(5);
+    expect(text.visible).toBe(false);
+    expect(doc.active).toBe(doc.layers[0]);
+    // inside the Smart Object: body below a copy of the text, bevel clipped above it
+    const inner: FakeLayer[] = doc.layers[0].extra.contents;
+    const kids = names(inner);
+    const ti = kids.indexOf("POP copy");
     expect(kids[kids.length - 1]).toBe("Shadow");
     expect(kids[kids.length - 2]).toBe("Body base");
     expect(kids.slice(ti + 1, -2).every((n) => n.startsWith("Side "))).toBe(true);
     expect(kids.slice(0, ti).every((n) => n.startsWith("Bevel "))).toBe(true);
-    expect(g.layers!.slice(0, ti).every((l) => l.isClippingMask)).toBe(true);
-    expect(g.layers!.find((l) => l.name === "Shadow")!.feather).toBeGreaterThan(0);
-    expect(r.layers).toBe(g.layers!.length - 1);
-    expect(doc.active).toBe(text);
+    expect(inner.slice(0, ti).every((l) => l.isClippingMask)).toBe(true);
+    expect(inner.find((l) => l.name === "Shadow")!.feather).toBeGreaterThan(0);
+    expect(r.layers).toBe(inner.length - 1);
     expect(doc.workPath).toBeNull(); // the temporary work path was cleaned up
     expect(log).not.toContain("placeEvent");
   });
 
   it("re-applies in split mode, replacing the earlier result", async () => {
+    store.clear(); // also checks that a merged result is found by its structure
     await ps.applyToSelection({ ...DEFAULT_PARAMS, outputMode: "split" }, { bodyAs: "shapes", maxFaceLayers: 300 });
     expect(names(doc.layers)).toEqual(["PopArt · POP", "Background"]);
     const g = doc.layers[0];
     expect(names(g.layers)).toEqual(["Front", "Body", "Shadow"]);
     expect(names(g.layers![0].layers).pop()).toBe("POP");
+    expect(find(doc.layers, g.layers![0].layers!.slice(-1)[0].id)!.visible).toBe(true);
   });
 
   it("re-applies from the result group too, and can use a Smart Object body", async () => {
     doc.active = doc.layers[0];
     const r = await ps.applyToSelection({ ...DEFAULT_PARAMS, outputMode: "merged" }, { bodyAs: "smartObject", maxFaceLayers: 300 });
     expect(r.bodyAs).toBe("smartObject");
-    expect(names(doc.layers)).toEqual(["PopArt · POP", "Background"]);
-    expect(names(doc.layers[0].layers)).toContain("Body");
+    expect(names(doc.layers)).toEqual(["PopArt · POP", "POP", "Background"]);
+    expect(names(doc.layers[0].extra.contents)).toContain("Body");
   });
 
   it("finds an earlier result by its structure when the saved link is gone", async () => {
     store.clear();
-    doc.active = doc.layers[0].layers!.find((l) => l.name.startsWith("Side")) ?? doc.layers[0];
+    doc.active = doc.layers[0]; // the merged Smart Object
+    await ps.applyToSelection({ ...DEFAULT_PARAMS, outputMode: "split" }, { bodyAs: "shapes", maxFaceLayers: 300 });
+    expect(names(doc.layers)).toEqual(["PopArt · POP", "Background"]);
+    store.clear();
+    doc.active = doc.layers[0].layers![1].layers!.find((l) => l.name.startsWith("Side"))!; // a face inside the split result
     await ps.applyToSelection({ ...DEFAULT_PARAMS, outputMode: "split" }, { bodyAs: "shapes", maxFaceLayers: 300 });
     expect(names(doc.layers)).toEqual(["PopArt · POP", "Background"]);
   });
@@ -231,12 +261,15 @@ describe("Photoshop glue against a fake host", () => {
     failOn = "";
     // the old result was replaced by nothing: only the user's layer and the background remain
     expect(names(doc.layers)).toEqual(["POP", "Background"]);
+    expect(doc.layers[0].visible).toBe(true);
     expect(before).toContain("PopArt");
     await ps.applyToSelection({ ...DEFAULT_PARAMS, outputMode: "merged" }, { bodyAs: "shapes", maxFaceLayers: 300 });
   });
 
   it("removes the result and puts the text back", async () => {
+    expect(names(doc.layers)).toEqual(["PopArt · POP", "POP", "Background"]);
     expect(await ps.removeFromSelection()).toBe(true);
     expect(names(doc.layers)).toEqual(["POP", "Background"]);
+    expect(doc.layers[0].visible).toBe(true);
   });
 });

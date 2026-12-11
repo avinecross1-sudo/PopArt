@@ -162,3 +162,11 @@ export const renameLayer = (id: number, name: string): Desc => ({
   _target: [{ _ref: "layer", _id: id }],
   to: { _obj: "layer", name },
 });
+
+export const duplicateLayer = (id: number): Desc => ({ _obj: "duplicate", _target: [{ _ref: "layer", _id: id }], version: 5 });
+
+/** Convert to Smart Object on the active layer or group. */
+export const convertToSmartObject = (): Desc => ({ _obj: "newPlacedLayer" });
+
+export const hideLayer = (id: number): Desc => ({ _obj: "hide", null: [{ _ref: "layer", _id: id }] });
+export const showLayer = (id: number): Desc => ({ _obj: "show", null: [{ _ref: "layer", _id: id }] });
