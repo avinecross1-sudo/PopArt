@@ -2,11 +2,17 @@
   "name": "popart",
   "private": true,
   "version": "0.1.0",
-  "workspaces": ["packages/*", "apps/*"],
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "scripts": {
-    "test": "npm -w @popart/engine run test",
-    "typecheck": "npm -w @popart/engine run typecheck && npm -w @popart/playground run typecheck",
+    "test": "npm -w @popart/engine run test && npm -w @popart/photoshop run test",
+    "typecheck": "npm -w @popart/engine run typecheck && npm -w @popart/playground run typecheck && npm -w @popart/photoshop run typecheck",
     "dev": "npm -w @popart/playground run dev",
-    "build": "npm -w @popart/playground run build"
+    "build": "npm -w @popart/playground run build",
+    "build:photoshop": "npm -w @popart/photoshop run build",
+    "watch:photoshop": "npm -w @popart/photoshop run watch",
+    "package:photoshop": "npm -w @popart/photoshop run package"
   }
 }

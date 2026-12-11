@@ -4,9 +4,10 @@ import type { Ring, Shape } from "./types";
 export interface AlphaImage {
   width: number;
   height: number;
-  /** Pixel data. With `channels: 4` (RGBA, e.g. ImageData.data) the alpha channel is used. */
+  /** Pixel data, interleaved. The last channel is used as alpha (RGBA, gray+alpha, or a 1-channel mask). */
   data: ArrayLike<number>;
-  channels?: 1 | 4;
+  /** Channels per pixel. Default 4. */
+  channels?: number;
 }
 
 export interface TraceOptions {

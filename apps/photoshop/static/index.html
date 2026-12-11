@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app">
+    <div class="source" id="source">Select a text, shape or pixel layer</div>
+
+    <div class="preview" id="previewBox" title="Click to re-read the layer">
+      <canvas id="preview" width="268" height="160"></canvas>
+      <div class="preview-note" id="previewNote">Sample shape</div>
+    </div>
+
+    <div class="pad-row">
+      <div class="pad" id="pad" title="Drag to set the extrusion direction and depth">
+        <div class="pad-ring"></div>
+        <div class="pad-cross-h"></div>
+        <div class="pad-cross-v"></div>
+        <div id="padDots"></div>
+        <div class="pad-handle" id="padHandle"></div>
+      </div>
+      <div class="pad-readout">
+        <label>Angle</label>
+        <input class="num" id="angleNum" type="number" min="0" max="360" step="1" />
+        <label>Depth</label>
+        <input class="num" id="distanceNum" type="number" min="0" max="100" step="1" />
+      </div>
+    </div>
+
+    <div class="section">Presets</div>
+    <div class="presets" id="presets"></div>
+
+    <div class="section">Extrude</div>
+    <div class="row slider" data-key="perspective" data-label="Perspective"></div>
+    <div class="colors">
+      <div class="color" data-key="bodyStartColor"><div class="swatch"></div><span>Front depth</span></div>
+      <div class="color" data-key="bodyEndColor"><div class="swatch"></div><span>Back depth</span></div>
+    </div>
+    <div class="row slider" data-key="sideShading" data-label="Side shading"></div>
+
+    <div class="section">Light and bevel</div>
+    <div class="row slider" data-key="lightAngleDeg" data-label="Light angle"></div>
+    <div class="row slider" data-key="bevelHighlight" data-label="Highlight"></div>
+    <div class="row slider" data-key="bevelRadius" data-label="Bevel"></div>
+
+    <div class="section">
+      <label class="check"><input type="checkbox" id="shadowEnabled" /> Drop shadow</label>
+    </div>
+    <div class="row slider" data-key="shadowBlur" data-label="Blur"></div>
+    <div class="row slider" data-key="shadowOpacity" data-label="Opacity"></div>
+    <div class="colors">
+      <div class="color" data-key="shadowColor"><div class="swatch"></div><span>Shadow colour</span></div>
+    </div>
+
+    <div class="section">Output</div>
+    <div class="seg" id="outputMode">
+      <button data-value="merged" title="One Smart Object layer (double-click it to edit the parts); your original layer stays hidden below it">Merged</button>
+      <button data-value="split" title="Separate Shadow, Body and Front groups of editable layers">Split</button>
+    </div>
+    <div class="seg" id="bodyAs">
+      <button data-value="shapes" title="Editable shape layers with gradient fills">Body: shapes</button>
+      <button data-value="smartObject" title="One vector Smart Object, exact look">Body: Smart Object</button>
+    </div>
+
+    <div class="actions">
+      <label class="check"><input type="checkbox" id="live" /> Live</label>
+      <button class="secondary" id="remove">Remove</button>
+      <button class="primary" id="apply">Apply</button>
+    </div>
+    <div class="status" id="status"></div>
+
+    <div class="credit">Based on PopCraft 3D by kobaltGIT</div>
+  </div>
+  <script src="index.js"></script>
+</body>
+</html>

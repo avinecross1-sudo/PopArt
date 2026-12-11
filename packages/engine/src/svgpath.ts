@@ -43,12 +43,12 @@ export function parseSvgPath(d: string, tolerance = 0.25): Shape {
       case "V": lineTo({ x: cur.x, y: oy + num() }); lastCtrl = null; break;
       case "C": {
         const c1 = { x: ox + num(), y: oy + num() }, c2 = { x: ox + num(), y: oy + num() }, p = { x: ox + num(), y: oy + num() };
-        cubic(cur, c1, c2, p, tolerance, ring); cur = p; lastCtrl = c2; break;
+        flattenCubic(cur, c1, c2, p, tolerance, ring); cur = p; lastCtrl = c2; break;
       }
       case "S": {
         const c1: Vec = lastCtrl && /[CS]/.test(lastCmd) ? { x: 2 * cur.x - lastCtrl.x, y: 2 * cur.y - lastCtrl.y } : cur;
         const c2 = { x: ox + num(), y: oy + num() }, p = { x: ox + num(), y: oy + num() };
-        cubic(cur, c1, c2, p, tolerance, ring); cur = p; lastCtrl = c2; break;
+        flattenCubic(cur, c1, c2, p, tolerance, ring); cur = p; lastCtrl = c2; break;
       }
       case "Q": {
         const c = { x: ox + num(), y: oy + num() }, p = { x: ox + num(), y: oy + num() };
@@ -81,7 +81,8 @@ function steps(lenEstimate: number, tol: number) {
   return Math.max(2, Math.min(256, Math.ceil(Math.sqrt(lenEstimate / Math.max(tol, 1e-3)))));
 }
 
-function cubic(p0: Vec, c1: Vec, c2: Vec, p: Vec, tol: number, out: Ring) {
+/** Flatten a cubic Bézier from p0 to p, appending points (excluding p0) to `out`. */
+export function flattenCubic(p0: Vec, c1: Vec, c2: Vec, p: Vec, tol: number, out: Ring) {
   const L = Math.hypot(c1.x - p0.x, c1.y - p0.y) + Math.hypot(c2.x - c1.x, c2.y - c1.y) + Math.hypot(p.x - c2.x, p.y - c2.y);
   const n = steps(L, tol);
   for (let k = 1; k <= n; k++) {
