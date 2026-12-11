@@ -27,6 +27,11 @@ both built on one shared vector engine.
 
 The builds aren't code signed, so Windows SmartScreen and Creative Cloud warn on first install.
 
+Downloads are on the [Releases](../../releases) page. They're built by the **Release** workflow
+(`.github/workflows/release.yml`) on a Windows runner: push a tag such as `v0.4.1`, or run the workflow from the
+Actions tab and type the tag. Bump the versions in `apps/desktop/package.json` and the Photoshop
+`package.json`/`manifest.json` first.
+
 ## Custom presets
 
 Both the app and the Photoshop panel have a **My presets** list under the four built-in presets: type a name and
