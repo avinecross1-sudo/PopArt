@@ -1,0 +1,12 @@
+{
+  "name": "popart",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": ["packages/*", "apps/*"],
+  "scripts": {
+    "test": "npm -w @popart/engine run test",
+    "typecheck": "npm -w @popart/engine run typecheck && npm -w @popart/playground run typecheck",
+    "dev": "npm -w @popart/playground run dev",
+    "build": "npm -w @popart/playground run build"
+  }
+}

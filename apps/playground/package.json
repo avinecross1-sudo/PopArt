@@ -1,0 +1,20 @@
+{
+  "name": "@popart/playground",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@popart/engine": "*",
+    "ag-psd": "^34.2.5",
+    "fflate": "^0.8.4"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.0",
+    "vite": "^5.4.0"
+  }
+}

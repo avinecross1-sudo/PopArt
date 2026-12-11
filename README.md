@@ -1,0 +1,69 @@
+# PopArt
+
+Interactive 2.5D typography and graphic pop-out tool: vector angle pad, extrude depth, perspective,
+bevel contour, lighting and drop shadow. Planned as a Photoshop (UXP) plugin plus a standalone Windows app,
+both built on one shared vector engine.
+
+> **Credit:** PopArt is a fork of **PopCraft 3D** by **kobaltGIT**, originally a plugin for PhotoCraft.
+> The controls, ranges and the four presets (YouTube Pop, Retro Comic, Cyber Neon, Gold Metal) follow that original.
+> The rendering engine here is a new implementation.
+
+## Status
+
+| Step | What | State |
+| --- | --- | --- |
+| 1 | Vector extrusion engine + browser playground | ✅ this branch |
+| 2 | Photoshop UXP plugin (Windows) | planned |
+| 3 | Standalone Windows app | planned |
+| 4 | Polish and installers | planned |
+
+## Repository layout
+
+```
+packages/engine     @popart/engine: the shared TypeScript engine (no DOM needed except the canvas renderer)
+apps/playground     Vite playground to try the engine with the prototype's controls
+```
+
+## Try it
+
+```bash
+npm install
+npm run dev        # playground at http://localhost:5173
+npm test           # engine tests
+npm run typecheck
+```
+
+In the playground, type text (it's rendered and traced to vector outlines), or load an SVG (paths used
+directly) or a PNG (its transparent edge is traced). Drag the angle pad, use the presets, and export SVG or PNG.
+
+## How the engine works
+
+Everything is computed as vector geometry, so the result stays editable.
+
+* **Input** is a `Shape`: closed polygon rings filled with the non-zero rule. Sources:
+  `parseSvgPath()` for vector paths (curves are flattened to a tolerance), or `traceAlpha()` for pixel layers.
+* **Body** (`buildBody`): every outline edge is swept along the extrusion vector into a side face.
+  Perspective shrinks the back face toward the shape's centre. Faces that point away from the viewer are dropped,
+  nearly collinear neighbours are merged into one face, and the rest are painted back to front.
+  Each face carries a linear depth gradient from *Front Depth* to *Back Depth*, tinted by the light.
+  The union of everything is kept as `silhouette` (an underlay that also feeds the shadow).
+* **Bevel** (`buildBevel`): a strip of facets running inward from each edge by the bevel width,
+  lightened where the edge faces the light and darkened where it faces away. Renderers clip it to the front.
+* **Shadow**: the silhouette offset along the extrusion direction, with a Gaussian blur
+  (an SVG `feGaussianBlur` in vector output, a live feather in Photoshop later).
+* **Output**: `sceneToSvg()` writes merged (one group) or split (Shadow, Body, Front layers that
+  Illustrator, Inkscape and Affinity open as layers). `renderScene()` paints into a canvas for preview and PNG.
+
+### Conventions
+
+* **Angle pad**: degrees in screen space, 0 = right, 90 = down. The handle points where the extrusion goes
+  (the prototype's `207 deg` = toward the upper left).
+* **Light angle**: Photoshop convention, counter-clockwise from the right, 90 = light from the top.
+
+```ts
+import { buildScene, parseSvgPath, sceneToSvg, withPreset, DEFAULT_PARAMS } from "@popart/engine";
+
+const shape = parseSvgPath("M0 0 H120 V60 H0 Z");
+const scene = buildScene(shape, { ...withPreset(DEFAULT_PARAMS, "retro"), outputMode: "split" });
+const svg = sceneToSvg(scene);
+```
