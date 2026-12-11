@@ -1,3 +1,5 @@
+import { writePsd } from "ag-psd";
+import { zipSync, strToU8 } from "fflate";
 import {
   DEFAULT_PARAMS, PRESETS, RANGES, buildScene, parseSvgPath, renderScene, sceneToSvg, traceAlpha, withPreset,
   type PopParams, type PopScene, type PresetId, type Shape,
@@ -221,21 +223,73 @@ function download(name: string, blob: Blob) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-$("export-svg").addEventListener("click", () => {
-  if (!scene) return;
-  download(`popart-${params.outputMode}.svg`, new Blob([sceneToSvg(scene)], { type: "image/svg+xml" }));
-});
+const LAYERS = [
+  { id: "shadow", name: "Shadow" },
+  { id: "body", name: "Body" },
+  { id: "front", name: "Front" },
+] as const;
+const EXPORT_SCALE = 2;
+const EXPORT_PAD = 4;
 
-$("export-png").addEventListener("click", () => {
-  if (!scene) return;
-  const k = 2, b = scene.bounds, pad = 4;
+/** Render the scene (or some of its layers) on a canvas covering the full scene bounds, so layers line up. */
+function renderToCanvas(sc: PopScene, layers: { shadow?: boolean; body?: boolean; front?: boolean }) {
+  const b = sc.bounds, k = EXPORT_SCALE, pad = EXPORT_PAD;
   const c = document.createElement("canvas");
   c.width = Math.ceil((b.maxX - b.minX + pad * 2) * k);
   c.height = Math.ceil((b.maxY - b.minY + pad * 2) * k);
   const ctx = c.getContext("2d")!;
   ctx.setTransform(k, 0, 0, k, (pad - b.minX) * k, (pad - b.minY) * k);
-  renderScene(ctx, scene);
-  c.toBlob((blob) => blob && download("popart.png", blob), "image/png");
+  renderScene(ctx, sc, { shadow: false, body: false, front: false, ...layers });
+  return c;
+}
+
+const toPng = (c: HTMLCanvasElement) =>
+  new Promise<Uint8Array>((res) => c.toBlob(async (b) => res(new Uint8Array(await b!.arrayBuffer())), "image/png"));
+
+const zip = (files: Record<string, Uint8Array>) =>
+  new Blob([zipSync(files, { level: 6 }) as Uint8Array<ArrayBuffer>], { type: "application/zip" });
+
+$("export-svg").addEventListener("click", () => {
+  if (!scene) return;
+  if (params.outputMode === "merged") {
+    download("popart.svg", new Blob([sceneToSvg(scene, { mode: "merged" })], { type: "image/svg+xml" }));
+    return;
+  }
+  // Split: one layered SVG (Illustrator, Inkscape, Affinity) plus one SVG per layer, all on the same canvas.
+  const files: Record<string, Uint8Array> = { "popart-layers.svg": strToU8(sceneToSvg(scene, { mode: "split" })) };
+  for (const l of LAYERS) files[`popart-${l.id}.svg`] = strToU8(sceneToSvg(scene, { only: l.id }));
+  download("popart-split-svg.zip", zip(files));
+});
+
+$("export-png").addEventListener("click", async () => {
+  if (!scene) return;
+  if (params.outputMode === "merged") {
+    download("popart.png", new Blob([(await toPng(renderToCanvas(scene, { shadow: true, body: true, front: true }))) as Uint8Array<ArrayBuffer>]));
+    return;
+  }
+  const files: Record<string, Uint8Array> = {};
+  for (const l of LAYERS) files[`popart-${l.id}.png`] = await toPng(renderToCanvas(scene, { [l.id]: true }));
+  download("popart-split-png.zip", zip(files));
+});
+
+$("export-psd").addEventListener("click", () => {
+  if (!scene) return;
+  const all = renderToCanvas(scene, { shadow: true, body: true, front: true });
+  let children;
+  if (params.outputMode === "merged") {
+    children = [{ name: "PopArt", canvas: all }];
+  } else {
+    // Shadow pixels are painted at full strength and the layer opacity carries the shadow opacity,
+    // so it stays adjustable in Photoshop.
+    const solidShadow = scene.shadow ? { ...scene, shadow: { ...scene.shadow, opacity: 1 } } : scene;
+    children = LAYERS.filter((l) => l.id !== "shadow" || scene!.shadow).map((l) => ({
+      name: l.name,
+      canvas: renderToCanvas(l.id === "shadow" ? solidShadow : scene!, { [l.id]: true }),
+      opacity: l.id === "shadow" ? scene!.shadow!.opacity : 1,
+    }));
+  }
+  const buf = writePsd({ width: all.width, height: all.height, canvas: all, children });
+  download(`popart-${params.outputMode}.psd`, new Blob([buf], { type: "image/vnd.adobe.photoshop" }));
 });
 
 /* ---------------- init ---------------- */

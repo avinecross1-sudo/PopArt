@@ -138,4 +138,12 @@ describe("svg output", () => {
     expect(svg).not.toContain("inkscape:label");
     expect(svg).not.toContain("<image");
   });
+  it("writes a single layer on the full canvas with `only`", () => {
+    const full = sceneToSvg(sc, { mode: "split" });
+    const body = sceneToSvg(sc, { only: "body" });
+    expect(body).toContain('id="body"');
+    expect(body).not.toContain('id="front"');
+    expect(body).not.toContain('id="shadow"');
+    expect(body.match(/viewBox="[^"]+"/)![0]).toBe(full.match(/viewBox="[^"]+"/)![0]);
+  });
 });

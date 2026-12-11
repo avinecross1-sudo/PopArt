@@ -22,6 +22,8 @@ export interface SvgOptions {
   padding?: number;
   /** Optional background colour; transparent when omitted. */
   background?: string;
+  /** Write only one layer (same canvas size and position as the full scene), e.g. for separate files. */
+  only?: "shadow" | "body" | "front";
 }
 
 /**
@@ -82,8 +84,10 @@ export function sceneToSvg(scene: PopScene, opts: SvgOptions = {}): string {
   const layer = (id: string, label: string, parts: string[]) =>
     `<g id="${id}" inkscape:groupmode="layer" inkscape:label="${label}">${parts.join("")}</g>`;
 
-  const content =
-    mode === "split"
+  const pick = { shadow: shadowParts, body: bodyParts, front: frontParts };
+  const content = opts.only
+    ? `<g id="${opts.only}">${pick[opts.only].join("")}</g>`
+    : mode === "split"
       ? layer("shadow", "Shadow", shadowParts) + layer("body", "Body", bodyParts) + layer("front", "Front", frontParts)
       : `<g id="popart">${shadowParts.join("")}${bodyParts.join("")}${frontParts.join("")}</g>`;
 
