@@ -97,3 +97,17 @@ input.num {
 }
 .preview canvas { display: block; width: 268px; height: 160px; }
 .preview-note { position: absolute; left: 6px; bottom: 4px; font-size: 10px; color: #555; }
+
+/* my presets */
+.mine { display: flex; flex-direction: row; align-items: center; margin: 2px 0 4px; }
+.mine select, .mine input {
+  flex-grow: 1; min-width: 0; margin-right: 4px; color: inherit; font-size: 11px;
+  background: rgba(0,0,0,0.3); border: 1px solid var(--uxp-host-border-color, #555); border-radius: 3px; padding: 3px 4px;
+}
+.mine button {
+  font-size: 11px; color: inherit; cursor: pointer; width: 56px; flex-shrink: 0;
+  background: rgba(255,255,255,0.08); border: 1px solid var(--uxp-host-border-color, #555); border-radius: 4px; padding: 3px 6px;
+}
+.mine-links { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; font-size: 11px; }
+.mine-links a { color: #6aa0ff; margin-right: 10px; cursor: pointer; }
+.mine-links span { color: var(--uxp-host-text-color-secondary, #aaa); }

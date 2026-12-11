@@ -3,3 +3,4 @@ dist/
 *.log
 *.ccx
 release/
+dist-extra/

@@ -32,6 +32,21 @@
     <div class="section">Presets</div>
     <div class="presets" id="presets"></div>
 
+    <div class="section">My presets</div>
+    <div class="mine">
+      <select id="myPresets" title="Apply a saved preset"></select>
+      <button id="presetDelete" title="Delete the chosen preset">Delete</button>
+    </div>
+    <div class="mine">
+      <input id="presetName" type="text" placeholder="Name for the current look" maxlength="40" />
+      <button id="presetSave" title="Save the current settings (same name replaces it)">Save</button>
+    </div>
+    <div class="mine-links">
+      <a href="#" id="presetImport">Import…</a>
+      <a href="#" id="presetExport">Export…</a>
+      <span id="presetNote"></span>
+    </div>
+
     <div class="section">Extrude</div>
     <div class="row slider" data-key="perspective" data-label="Perspective"></div>
     <div class="colors">

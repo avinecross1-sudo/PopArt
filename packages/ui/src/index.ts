@@ -1,7 +1,8 @@
 import { writePsd } from "ag-psd";
 import { strToU8 } from "fflate";
 import {
-  DEFAULT_PARAMS, PRESETS, RANGES, buildScene, parseSvgPath, renderScene, sceneToSvg, traceAlpha, withPreset,
+  DEFAULT_PARAMS, PRESETS, PRESET_FILE_NAME, PresetLibrary, RANGES, applyCustomPreset, buildScene, parseSvgPath, pointCount,
+  renderScene, sceneToSvg, simplifyForPreview, traceAlpha, withPreset,
   type PopParams, type PopScene, type PresetId, type Shape,
 } from "@popart/engine";
 import type { ExportFile, ExportFormat, Host } from "./host";
@@ -53,6 +54,20 @@ const MARKUP = /* html */ `
         <label><input type="color" id="frontColor" /> Face</label>
       </div>
       <div class="presets" id="presets"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>My presets</legend>
+      <div class="row">
+        <select id="my-presets" title="Apply a saved preset"></select>
+        <button id="preset-delete" title="Delete the chosen preset">Delete</button>
+      </div>
+      <div class="row">
+        <input id="preset-name" type="text" placeholder="Name for the current look" maxlength="40" />
+        <button id="preset-save" title="Save the current settings as a preset (same name replaces it)">Save</button>
+      </div>
+      <p class="hint"><a href="#" id="preset-import">Import…</a> · <a href="#" id="preset-export">Export…</a>
+        <span id="preset-note"></span></p>
     </fieldset>
 
     <fieldset>
@@ -411,16 +426,28 @@ export function mountPopArt(root: HTMLElement, host: Host) {
     requestAnimationFrame(() => { pending = false; rebuild(); });
   }
 
+  /** The preview builds from a lighter copy of the source, sized to the preview; exports use the full source. */
+  let previewSrc: { from: Shape; px: number; shape: Shape } | null = null;
+  function previewShape(): Shape {
+    const dpr = window.devicePixelRatio || 1;
+    const px = Math.round(Math.max(preview.clientWidth, preview.clientHeight, 200) * dpr);
+    if (!previewSrc || previewSrc.from !== source || previewSrc.px !== px) {
+      previewSrc = { from: source, px, shape: simplifyForPreview(source, px) };
+    }
+    return previewSrc.shape;
+  }
+
   function rebuild() {
     const t0 = performance.now();
-    scene = buildScene(source, params);
+    const shape = previewShape();
+    scene = buildScene(shape, params);
     const t1 = performance.now();
     draw();
     const t2 = performance.now();
-    const rings = scene.front.shape.length;
-    const pts = scene.front.shape.reduce((n, r) => n + r.length, 0);
+    const rings = source.length;
+    const pts = pointCount(source), shown = pointCount(shape);
     $("stats").textContent =
-      `${sourceLabel} · ${rings} rings, ${pts} points · ${scene.body.faces.length} side faces · ` +
+      `${sourceLabel} · ${rings} rings, ${pts} points${shown < pts ? ` (preview ${shown})` : ""} · ${scene.body.faces.length} side faces · ` +
       `${scene.front.bevel.length} bevel facets · build ${(t1 - t0).toFixed(1)} ms, paint ${(t2 - t1).toFixed(1)} ms`;
   }
 
@@ -441,7 +468,7 @@ export function mountPopArt(root: HTMLElement, host: Host) {
     ctx.setTransform(k, 0, 0, k, (preview.width - bw * k) / 2 - b.minX * k, (preview.height - bh * k) / 2 - b.minY * k);
     renderScene(ctx, scene);
   }
-  new ResizeObserver(() => draw()).observe(preview);
+  new ResizeObserver(() => schedule()).observe(preview);
 
   /* ---------------- export ---------------- */
 
@@ -510,7 +537,9 @@ export function mountPopArt(root: HTMLElement, host: Host) {
   async function doExport(format: ExportFormat) {
     if (!scene) return;
     try {
-      const files = await buildFiles(format, scene);
+      // Full detail for the file, whatever the preview used.
+      const full = buildScene(source, params);
+      const files = await buildFiles(format, full);
       const msg = await host.save({ format, mode: params.outputMode, baseName, files });
       if (msg) showStatus(msg, true);
     } catch (err) {
@@ -518,6 +547,82 @@ export function mountPopArt(root: HTMLElement, host: Host) {
     }
   }
   (["svg", "png", "psd"] as const).forEach((f) => $(`export-${f}`).addEventListener("click", () => doExport(f)));
+
+  /* ---------------- my presets ---------------- */
+
+  const library = new PresetLibrary(window.localStorage);
+  const presetSel = $<HTMLSelectElement>("my-presets");
+  const presetName = $<HTMLInputElement>("preset-name");
+  const presetNote = (t: string) => ($("preset-note").textContent = t ? ` ${t}` : "");
+
+  function fillPresets(selected = "") {
+    presetSel.innerHTML = "";
+    const head = document.createElement("option");
+    head.value = "";
+    head.textContent = library.list().length ? "Choose a saved preset…" : "No saved presets yet";
+    presetSel.appendChild(head);
+    for (const p of library.list()) {
+      const o = document.createElement("option");
+      o.value = o.textContent = p.name;
+      presetSel.appendChild(o);
+    }
+    presetSel.value = selected;
+    $<HTMLButtonElement>("preset-delete").disabled = !selected;
+  }
+
+  presetSel.addEventListener("change", () => {
+    const p = library.get(presetSel.value);
+    $<HTMLButtonElement>("preset-delete").disabled = !p;
+    if (!p) return;
+    params = applyCustomPreset(params, p);
+    presetName.value = p.name;
+    presetNote("");
+    syncUI();
+    schedule();
+  });
+
+  function savePreset() {
+    try {
+      const name = library.save(presetName.value, params);
+      fillPresets(name);
+      presetNote(`Saved “${name}”.`);
+    } catch (e) {
+      presetNote(e instanceof Error ? e.message : String(e));
+    }
+  }
+  $("preset-save").addEventListener("click", savePreset);
+  presetName.addEventListener("keydown", (e) => { if (e.key === "Enter") savePreset(); });
+
+  $("preset-delete").addEventListener("click", () => {
+    const name = presetSel.value;
+    if (name && library.remove(name)) { fillPresets(); presetNote(`Deleted “${name}”.`); }
+  });
+
+  $("preset-export").addEventListener("click", async (e) => {
+    e.preventDefault();
+    if (!library.list().length) return presetNote("Save a preset first.");
+    try {
+      const msg = await host.savePresets(library.exportText(), PRESET_FILE_NAME);
+      if (msg) presetNote(msg);
+    } catch (err) {
+      presetNote(`Export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  $("preset-import").addEventListener("click", async (e) => {
+    e.preventDefault();
+    try {
+      const text = await host.openPresets();
+      if (text == null) return;
+      const n = library.importText(text);
+      fillPresets();
+      presetNote(`Imported ${n} preset${n === 1 ? "" : "s"}.`);
+    } catch (err) {
+      presetNote(err instanceof Error ? err.message : String(err));
+    }
+  });
+
+  fillPresets();
 
   /* ---------------- init ---------------- */
 

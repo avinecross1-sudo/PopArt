@@ -7,8 +7,16 @@ A UXP panel for **Photoshop 2022 (23.0) and later on Windows**. It reads the sel
 
 ## Install
 
-**Quick (packaged):** double-click `popart-photoshop-0.2.2.ccx`. Creative Cloud installs it; then open
+**Quick (packaged):** double-click `popart-photoshop-0.3.0.ccx`. Creative Cloud installs it; then open
 **Plugins > PopArt 2.5D**. (Creative Cloud warns that the plugin isn't from the Marketplace.)
+The Windows installer of the standalone app offers the same install, and the app has **Help > Install Photoshop panel**.
+
+To update, install the new `.ccx` over the old one. To uninstall, use Creative Cloud: *Stock & Marketplace > Plugins > Manage plugins*.
+If double-clicking does nothing, run Adobe's installer directly:
+
+```bat
+"C:\Program Files\Common Files\Adobe\Adobe Desktop Common\RemoteComponents\UPI\UnifiedPluginInstallerAgent\UnifiedPluginInstallerAgent.exe" /install popart-photoshop-0.3.0.ccx
+```
 
 **From source (for development):**
 
@@ -28,6 +36,15 @@ In **UXP Developer Tool** (install it from Creative Cloud): *Add Plugin* > pick 
 3. Watch the **preview box** at the top (Photoshop 2023 and later; hidden on 2022). It redraws as you change
    anything. Click it to re-read the layer after you edit the text or shape.
 4. Press **Apply**. With **Live** on, every change re-applies in the document after a short pause.
+5. Keep looks you like under **My presets**: type a name, **Save**; pick it from the list later. **Export…** and
+   **Import…** move them as `popart-presets.json`, the same file the standalone app uses. (The panel asks Photoshop
+   for file access only through these Save/Open dialogs.)
+
+### Big documents
+
+The preview stays quick on large canvases: pixel layers are read for the preview at most 1200 px on the long side
+(Imaging API), and every outline is simplified to the preview box's size before the extrusion is built. **Apply** always
+reads the layer at full size.
 
 Apply again with the original layer, the result group, or any layer inside it selected to replace the result. A result
 is recognised by its group name (`PopArt · …`), so this also works on files from an earlier session. If an Apply

@@ -17,6 +17,10 @@ export type MenuCommand = "open" | "export-svg" | "export-png" | "export-psd";
 export interface PopArtBridge {
   exportFiles(p: ExportPayload): Promise<ExportResult | null>;
   reveal(path: string): Promise<void>;
+  /** Save dialog for a presets file; resolves to the saved path or null when cancelled. */
+  savePresets(json: string, suggestedName: string): Promise<string | null>;
+  /** Open dialog for a presets file; resolves to its text or null when cancelled. */
+  openPresets(): Promise<string | null>;
   onOpenFile(cb: (f: OpenedFile) => void): void;
   onMenu(cb: (cmd: MenuCommand) => void): void;
 }

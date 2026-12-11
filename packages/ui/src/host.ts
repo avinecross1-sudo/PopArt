@@ -32,6 +32,27 @@ export interface Host {
   exportHint?: string;
   /** Optional action shown next to the status line after a successful save (e.g. "Show in folder"). */
   revealLast?: () => void;
+  /** Save the presets file (JSON). Returns a status line, or null when cancelled. */
+  savePresets(json: string, suggestedName: string): Promise<string | null>;
+  /** Let the user pick a presets file and return its text, or null when cancelled. */
+  openPresets(): Promise<string | null>;
+}
+
+/** Open a file picker in a plain browser page and read the chosen file as text. */
+export function pickTextFile(accept: string): Promise<string | null> {
+  return new Promise((resolve, reject) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = accept;
+    input.addEventListener("change", () => {
+      const f = input.files?.[0];
+      if (!f) return resolve(null);
+      if (f.size > 2 * 1024 * 1024) return reject(new Error("That file is too large for a presets file."));
+      f.text().then(resolve, reject);
+    });
+    input.addEventListener("cancel", () => resolve(null));
+    input.click();
+  });
 }
 
 const MIME: Record<ExportFormat, string> = {
@@ -67,4 +88,9 @@ export const browserHost: Host = {
     download(name, new Blob([zipSync(entries, { level: 6 }) as Uint8Array<ArrayBuffer>], { type: "application/zip" }));
     return `Downloaded ${name} (${req.files.length} files)`;
   },
+  async savePresets(json, suggestedName) {
+    download(suggestedName, new Blob([json], { type: "application/json" }));
+    return `Downloaded ${suggestedName}.`;
+  },
+  openPresets: () => pickTextFile(".json,application/json"),
 };

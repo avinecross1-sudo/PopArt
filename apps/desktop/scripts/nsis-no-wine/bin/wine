@@ -1,0 +1,18 @@
+#!/usr/bin/env node
+// Stand-in for Wine when building the Windows installer on Linux (see apps/desktop/README.md).
+// electron-builder runs the intermediate installer under Wine only to get its uninstaller out; this
+// extracts the uninstaller from the installer file directly, with electron-builder's own reader
+// (the same code it uses on macOS Catalina), so no Wine is needed.
+const path = require("node:path");
+const installer = process.argv[2];
+if (!installer || !installer.toLowerCase().endsWith(".exe")) {
+  console.error("nsis-no-wine: only the uninstaller extraction step is supported, got:", process.argv.slice(2).join(" "));
+  process.exit(1);
+}
+const appBuilder = path.dirname(require.resolve("app-builder-lib/package.json", { paths: [process.cwd(), __dirname] }));
+const { UninstallerReader } = require(path.join(appBuilder, "out/targets/nsis/nsisUtil.js"));
+const out = path.join(path.dirname(installer), `${path.basename(installer, "exe")}__uninstaller.exe`);
+UninstallerReader.exec(installer, out).then(
+  () => console.log(`nsis-no-wine: extracted ${path.basename(out)}`),
+  (e) => { console.error(`nsis-no-wine: ${e.message}`); process.exit(1); },
+);

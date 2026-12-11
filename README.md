@@ -14,8 +14,25 @@ both built on one shared vector engine.
 | --- | --- | --- |
 | 1 | Vector extrusion engine + browser playground | ✅ done |
 | 2 | Photoshop UXP plugin (Windows) | ✅ done, see [apps/photoshop](apps/photoshop/README.md) |
-| 3 | Standalone Windows app (Electron) | ✅ this branch, see [apps/desktop](apps/desktop/README.md) |
-| 4 | Polish and installers | planned |
+| 3 | Standalone Windows app (Electron) | ✅ done, see [apps/desktop](apps/desktop/README.md) |
+| 4 | Polish and installers: custom presets, faster preview, Windows installer, Photoshop .ccx | ✅ this branch |
+
+## Install (Windows)
+
+* **Standalone app:** run `PopArt-Setup-<version>.exe`. It installs for your user (no admin needed), adds Start menu and
+  desktop shortcuts and an uninstaller, and offers to install the Photoshop panel too when Creative Cloud is present.
+  A portable `.exe` is still built for running without installing.
+* **Photoshop panel only:** double-click `popart-photoshop-<version>.ccx`; Creative Cloud installs it.
+  It's also inside the app: **Help > Install Photoshop panel**.
+
+The builds aren't code signed, so Windows SmartScreen and Creative Cloud warn on first install.
+
+## Custom presets
+
+Both the app and the Photoshop panel have a **My presets** list under the four built-in presets: type a name and
+**Save** to keep the current look (same name replaces it), pick one from the list to apply it, **Delete** to drop it.
+**Export…** writes them all to `popart-presets.json` and **Import…** merges a file back in (same names are replaced),
+so presets move between the app and Photoshop. A preset keeps every look setting but not Merged / Split.
 
 ## Repository layout
 
@@ -37,7 +54,7 @@ npm run typecheck
 npm run build:photoshop    # Photoshop panel into apps/photoshop/dist (load it with UXP Developer Tool)
 npm run package:photoshop  # .ccx installer for Creative Cloud
 npm run start:desktop      # standalone app (Electron)
-npm run package:desktop    # Windows portable .exe and .zip into apps/desktop/release
+npm run package:desktop    # Windows installer and portable .exe into apps/desktop/release (also builds the .ccx)
 ```
 
 In the playground, type text (it's rendered and traced to vector outlines), or load an SVG (paths used
