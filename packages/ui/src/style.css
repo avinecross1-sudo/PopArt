@@ -46,3 +46,13 @@ input[type="color"] { width: 26px; height: 22px; border: 1px solid var(--line); 
 .file input { display: none; }
 .hint, .credit { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
 .credit { margin-top: 10px; }
+.preview-wrap { position: relative; }
+.drop-hint {
+  position: absolute; inset: 12px; display: none; align-items: center; justify-content: center;
+  border: 2px dashed var(--accent); border-radius: 8px; color: var(--text); background: rgba(23, 24, 27, 0.6); pointer-events: none;
+}
+.preview-wrap.dragging .drop-hint { display: flex; }
+.row.labelled { align-items: center; }
+.row.labelled > span { color: var(--muted); font-size: 12px; }
+.status { font-size: 12px; margin: 8px 0 0; color: var(--text); word-break: break-word; }
+.status a { color: var(--accent); }

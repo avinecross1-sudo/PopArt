@@ -4,83 +4,9 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>PopArt engine playground</title>
-    <link rel="stylesheet" href="./src/style.css" />
   </head>
   <body>
-    <main class="app">
-      <section class="stage">
-        <div class="preview-wrap"><canvas id="preview"></canvas></div>
-        <div class="stats" id="stats"></div>
-      </section>
-
-      <aside class="panel">
-        <h1>PopArt <span>engine playground</span></h1>
-
-        <fieldset>
-          <legend>Input</legend>
-          <div class="row">
-            <input id="text" type="text" value="WILD" />
-          </div>
-          <div class="row">
-            <select id="font">
-              <option value="Impact, 'Arial Black', sans-serif">Impact</option>
-              <option value="'Arial Black', Arial, sans-serif">Arial Black</option>
-              <option value="Georgia, serif">Georgia</option>
-              <option value="'Comic Sans MS', 'Comic Sans', cursive">Comic Sans</option>
-              <option value="'Segoe UI', Roboto, sans-serif">Segoe UI</option>
-            </select>
-            <select id="weight">
-              <option value="900">Black</option>
-              <option value="700">Bold</option>
-              <option value="400">Regular</option>
-            </select>
-          </div>
-          <label class="file">Load SVG or PNG <input id="file" type="file" accept=".svg,image/svg+xml,image/png,image/webp" /></label>
-          <p class="hint" id="source-hint">Text is rendered and traced to vector outlines.</p>
-        </fieldset>
-
-        <fieldset>
-          <legend>Extrusion direction &amp; depth</legend>
-          <canvas id="pad" width="150" height="150"></canvas>
-          <div class="pad-readout" id="pad-readout"></div>
-          <div class="slider" data-key="perspective" data-label="Perspective"></div>
-          <div class="row colors">
-            <label><input type="color" id="bodyStartColor" /> Front depth</label>
-            <label><input type="color" id="bodyEndColor" /> Back depth</label>
-            <label><input type="color" id="frontColor" /> Face</label>
-          </div>
-          <div class="presets" id="presets"></div>
-        </fieldset>
-
-        <fieldset>
-          <legend>Light &amp; bevel</legend>
-          <div class="slider" data-key="lightAngleDeg" data-label="Light angle"></div>
-          <div class="slider" data-key="bevelHighlight" data-label="Highlight"></div>
-          <div class="slider" data-key="bevelRadius" data-label="Bevel"></div>
-          <div class="slider" data-key="sideShading" data-label="Side shading" data-min="0" data-max="1" data-step="0.05"></div>
-        </fieldset>
-
-        <fieldset>
-          <legend>Shadow &amp; output</legend>
-          <label class="check"><input type="checkbox" id="shadowEnabled" /> Drop shadow</label>
-          <div class="slider" data-key="shadowBlur" data-label="Shadow blur"></div>
-          <div class="row">
-            <select id="outputMode">
-              <option value="merged">Merged flat layer</option>
-              <option value="split">Split layers (Front + Body + Shadow)</option>
-            </select>
-          </div>
-          <div class="row">
-            <button id="export-svg">Export SVG</button>
-            <button id="export-png">Export PNG</button>
-            <button id="export-psd">Export PSD</button>
-          </div>
-          <p class="hint">Split exports one file per layer (zip), or a layered PSD. Photoshop flattens SVG files when opening them, so use PSD for layers in Photoshop.</p>
-        </fieldset>
-
-        <p class="credit">Based on PopCraft 3D by kobaltGIT. This is a fork.</p>
-      </aside>
-    </main>
+    <div id="app"></div>
     <script type="module" src="./src/main.ts"></script>
   </body>
 </html>

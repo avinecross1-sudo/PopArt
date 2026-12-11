@@ -9,9 +9,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@popart/engine": "*",
-    "ag-psd": "^34.2.5",
-    "fflate": "^0.8.4"
+    "@popart/ui": "*"
   },
   "devDependencies": {
     "typescript": "^5.6.0",
