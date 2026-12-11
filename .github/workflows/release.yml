@@ -1,0 +1,81 @@
+# Builds the Windows installer, the portable app and the Photoshop .ccx, and publishes them as a GitHub release.
+# Runs when a tag like v0.4.0 is pushed, or by hand from the Actions tab (Run workflow, give the version).
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to create, e.g. v0.4.0"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Test
+        run: |
+          npm test
+          npm run typecheck
+
+      - name: Build installer, portable app and Photoshop panel
+        run: npm run package:desktop
+        env:
+          # Unsigned build: don't let electron-builder look for a certificate.
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+
+      - name: Collect files
+        shell: bash
+        run: |
+          mkdir out
+          cp apps/desktop/release/PopArt-Setup-*.exe out/
+          cp apps/desktop/release/PopArt-*-portable.exe out/
+          cp apps/photoshop/popart-photoshop-*.ccx out/
+          ls -l out
+
+      - name: Release notes
+        shell: bash
+        run: |
+          {
+            echo "PopArt ${TAG#v}: 2.5D pop-out typography and graphics for Windows, as a standalone app and a Photoshop panel."
+            echo
+            echo "> PopArt is a fork of **PopCraft 3D** by **kobaltGIT**. The controls, ranges and the four built-in presets follow that original."
+            echo
+            echo "## Downloads"
+            echo "- **PopArt-Setup-*.exe**: Windows installer (per user, no admin). Adds shortcuts and an uninstaller, and offers to install the Photoshop panel when Creative Cloud is present."
+            echo "- **popart-photoshop-*.ccx**: the Photoshop panel (Photoshop 2022 or later). Double-click it and Creative Cloud installs it."
+            echo "- **PopArt-*-portable.exe**: runs without installing."
+            echo
+            echo "These builds aren't code signed. On first run Windows SmartScreen asks you to click More info > Run anyway, and Creative Cloud warns that the plugin isn't from the Marketplace."
+          } > notes.md
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          target_commitish: ${{ github.sha }}
+          name: PopArt ${{ env.TAG }}
+          body_path: notes.md
+          generate_release_notes: true
+          files: out/*
