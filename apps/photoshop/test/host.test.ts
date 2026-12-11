@@ -169,6 +169,21 @@ function play(d: any): any {
 }
 
 const store = new Map<string, string>();
+
+/** Imaging API fake: the pixel layer is an opaque 3000 x 1500 rectangle at (500, 200). */
+const pixelCalls: any[] = [];
+async function fakeGetPixels(o: any) {
+  pixelCalls.push(o);
+  const W = 3000, H = 1500;
+  const w = o.targetSize?.width ?? W, h = o.targetSize?.height ?? H;
+  const data = new Uint8Array(w * h * 4);
+  for (let i = 3; i < data.length; i += 4) data[i] = 255;
+  data[3] = 0; // one transparent pixel, so the layer "has alpha"
+  return {
+    sourceBounds: { left: 500, top: 200, right: 500 + W, bottom: 200 + H },
+    imageData: { width: w, height: h, components: 4, hasAlpha: true, getData: async () => data, dispose: () => {} },
+  };
+}
 let ps: typeof import("../src/photoshop");
 
 beforeAll(async () => {
@@ -183,6 +198,7 @@ beforeAll(async () => {
           core: { executeAsModal: async (fn: any) => fn({ hostControl: { suspendHistory: async () => 1, resumeHistory: async () => {} } }) },
           action: { batchPlay: async (ds: any[]) => ds.map(play), addNotificationListener: () => {} },
           constants: { ElementPlacement: { PLACEBEFORE: "placeBefore", PLACEAFTER: "placeAfter" }, AnchorPosition: { TOPLEFT: "topLeft" } },
+          imaging: { getPixels: fakeGetPixels },
         }
       : { storage: { localFileSystem: { getTemporaryFolder: async () => ({ createFile: async () => ({ write: async () => {} }) }), createSessionToken: () => "token" } } };
   ps = await import("../src/photoshop");
@@ -271,5 +287,20 @@ describe("Photoshop glue against a fake host", () => {
     expect(await ps.removeFromSelection()).toBe(true);
     expect(names(doc.layers)).toEqual(["POP", "Background"]);
     expect(doc.layers[0].visible).toBe(true);
+  });
+
+  it("reads big pixel layers scaled down for the preview, in document coordinates", async () => {
+    setupDoc();
+    const px = doc.add(new FakeLayer("Logo", 1));
+    px.path = shapeToPathContents([[{ x: 500, y: 200 }, { x: 3500, y: 200 }, { x: 3500, y: 1700 }, { x: 500, y: 1700 }]]);
+    doc.active = px;
+    pixelCalls.length = 0;
+    const r = await ps.readSelectionShape();
+    expect(pixelCalls[0].targetSize).toEqual({ width: 1200, height: 600 });
+    const b = boundsOf([r!.shape]);
+    expect(b.minX).toBeCloseTo(500, 0);
+    expect(b.maxX).toBeCloseTo(3500, 0);
+    expect(b.maxY).toBeCloseTo(1700, 0);
+    expect(ps.previewTargetSize({ left: 0, top: 0, right: 800, bottom: 400 }, 1200)).toBeUndefined();
   });
 });

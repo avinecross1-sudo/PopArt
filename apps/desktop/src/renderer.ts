@@ -23,6 +23,13 @@ const desktopHost: Host = {
   revealLast() {
     if (lastPath) bridge.reveal(lastPath);
   },
+  async savePresets(json, name) {
+    const p = await bridge.savePresets(json, name);
+    if (!p) return null;
+    lastPath = p;
+    return `Saved ${base(p)}.`;
+  },
+  openPresets: () => bridge.openPresets(),
 };
 
 const app = mountPopArt(document.getElementById("app")!, desktopHost);

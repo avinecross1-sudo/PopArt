@@ -4,6 +4,8 @@ import type { MenuCommand, OpenedFile, PopArtBridge } from "../src/bridge";
 const api: PopArtBridge = {
   exportFiles: (p) => ipcRenderer.invoke("popart:export", p),
   reveal: (path) => ipcRenderer.invoke("popart:reveal", path),
+  savePresets: (json, name) => ipcRenderer.invoke("popart:save-presets", json, name),
+  openPresets: () => ipcRenderer.invoke("popart:open-presets"),
   onOpenFile: (cb) => { ipcRenderer.on("popart:open-file", (_e, f: OpenedFile) => cb(f)); },
   onMenu: (cb) => { ipcRenderer.on("popart:menu", (_e, cmd: MenuCommand) => cb(cmd)); },
 };

@@ -175,14 +175,19 @@ async function readWorkPath(doc: any): Promise<Shape> {
 }
 
 /** Read the outline of a layer as an engine shape. Must run inside executeAsModal. */
-export async function readSourceShape(doc: any, layerId: number, kind: SourceKind, notes: string[]): Promise<Shape> {
+export interface ReadOptions {
+  /** Preview only: read pixel layers scaled down so their longer side is at most this many pixels. */
+  maxPixels?: number;
+}
+
+export async function readSourceShape(doc: any, layerId: number, kind: SourceKind, notes: string[], opts: ReadOptions = {}): Promise<Shape> {
   await play([D.selectLayer(layerId)]);
   if (kind === "shape") {
     const [r] = await play([D.getVectorMaskOfActive()]);
     const s = pathContentsToShape(r?.pathContents, metrics(doc));
     if (s.length) return s;
     notes.push("Could not read the shape's path; traced its pixels instead.");
-    return readPixels(doc, layerId, notes);
+    return readPixels(doc, layerId, notes, opts);
   }
   if (kind === "text") {
     const saved = await saveWorkPath();
@@ -193,21 +198,39 @@ export async function readSourceShape(doc: any, layerId: number, kind: SourceKin
       await restoreWorkPath(saved);
     }
   }
-  return readPixels(doc, layerId, notes);
+  return readPixels(doc, layerId, notes, opts);
 }
 
-async function readPixels(doc: any, layerId: number, notes: string[]): Promise<Shape> {
+/** Size to ask the Imaging API for, or undefined for full size. */
+export function previewTargetSize(bounds: { left: number; top: number; right: number; bottom: number } | undefined, maxPixels?: number) {
+  if (!bounds || !maxPixels) return undefined;
+  const w = Number(bounds.right) - Number(bounds.left), h = Number(bounds.bottom) - Number(bounds.top);
+  const side = Math.max(w, h);
+  if (!(side > maxPixels)) return undefined;
+  const k = maxPixels / side;
+  return { width: Math.max(1, Math.round(w * k)), height: Math.max(1, Math.round(h * k)) };
+}
+
+async function readPixels(doc: any, layerId: number, notes: string[], opts: ReadOptions = {}): Promise<Shape> {
   if (imaging?.getPixels) {
-    const res = await imaging.getPixels({ documentID: doc.id, layerID: layerId, componentSize: 8, applyAlpha: false });
+    const layer = findLayer(doc.layers, layerId);
+    const targetSize = previewTargetSize(layer?.boundsNoEffects ?? layer?.bounds, opts.maxPixels);
+    const res = await imaging.getPixels({
+      documentID: doc.id, layerID: layerId, componentSize: 8, applyAlpha: false, ...(targetSize ? { targetSize } : {}),
+    });
     try {
       const img = res.imageData;
       const data: Uint8Array = await img.getData({ chunky: true });
-      const sb = res.sourceBounds ?? { left: 0, top: 0 };
+      const sb = res.sourceBounds ?? { left: 0, top: 0, right: img.width, bottom: img.height };
+      // With targetSize the pixels come scaled down; map them back to document pixels.
+      const kx = (Number(sb.right) - Number(sb.left)) / img.width || 1;
+      const ky = (Number(sb.bottom) - Number(sb.top)) / img.height || 1;
       if (!img.hasAlpha) notes.push("The layer has no transparency, so its whole rectangle was used.");
-      const shape = img.hasAlpha
+      let shape: Shape = img.hasAlpha
         ? traceAlpha({ width: img.width, height: img.height, data, channels: img.components }, { tolerance: 0.6 })
         : [[{ x: 0, y: 0 }, { x: img.width, y: 0 }, { x: img.width, y: img.height }, { x: 0, y: img.height }]];
-      return translateShape(shape, { x: sb.left, y: sb.top });
+      if (Math.abs(kx - 1) > 1e-6 || Math.abs(ky - 1) > 1e-6) shape = shape.map((r) => r.map((p) => ({ x: p.x * kx, y: p.y * ky })));
+      return translateShape(shape, { x: Number(sb.left), y: Number(sb.top) });
     } finally {
       res.imageData?.dispose?.();
     }
@@ -459,6 +482,8 @@ export interface SelectionShape { layerId: number; shape: Shape; frontColor?: st
  * Read the selected layer's outline for the panel preview. Runs modal but rolls every change back
  * (no History step, the Work Path is untouched).
  */
+const PREVIEW_READ_PX = 1200;
+
 export async function readSelectionShape(): Promise<SelectionShape | null> {
   const doc = app.activeDocument;
   const active = doc?.activeLayers?.[0];
@@ -473,7 +498,8 @@ export async function readSelectionShape(): Promise<SelectionShape | null> {
         const d = await layerDescriptor(sourceId);
         const kind = kindFromDescriptor(d);
         if (kind === "group" || kind === "none") return;
-        const shape = normalize(await readSourceShape(doc, sourceId, kind, []));
+        // Pixel layers are read scaled down for the preview: a 6000 px layer traces in a fraction of the time.
+        const shape = normalize(await readSourceShape(doc, sourceId, kind, [], { maxPixels: PREVIEW_READ_PX }));
         out = { layerId: sourceId, shape, frontColor: frontColorOf(d) };
       } finally {
         await ctx.hostControl.resumeHistory(h, false); // discard: reading must not change the document
@@ -527,4 +553,24 @@ export function activeKey(): string {
 
 export function onSelectionChange(cb: () => void) {
   action.addNotificationListener(["select", "make", "delete", "open", "close"], cb);
+}
+
+// ---------------------------------------------------------------- preset files
+
+/** Save a presets file where the user picks. Resolves to the file name, or null when cancelled. */
+export async function savePresetsFile(json: string, suggestedName: string): Promise<string | null> {
+  const fs = uxp.storage.localFileSystem;
+  const file = await fs.getFileForSaving(suggestedName, { types: ["json"] });
+  if (!file) return null;
+  await file.write(json);
+  return file.name ?? suggestedName;
+}
+
+/** Let the user pick a presets file. Resolves to its text, or null when cancelled. */
+export async function openPresetsFile(): Promise<string | null> {
+  const fs = uxp.storage.localFileSystem;
+  const file = await fs.getFileForOpening({ types: ["json"], allowMultiple: false });
+  if (!file) return null;
+  const text = await file.read();
+  return typeof text === "string" ? text : null;
 }

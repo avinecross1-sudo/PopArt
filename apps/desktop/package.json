@@ -1,7 +1,7 @@
 {
   "name": "@popart/desktop",
   "productName": "PopArt",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "private": true,
   "description": "PopArt 2.5D: standalone Windows app on the shared vector engine",
   "author": "PopArt (fork of PopCraft 3D by kobaltGIT)",
@@ -9,18 +9,19 @@
   "scripts": {
     "build": "vite build && node build.mjs",
     "start": "npm run build && electron .",
-    "package": "npm run build && electron-builder --win --x64 --publish never",
-    "typecheck": "tsc --noEmit"
+    "package": "npm run build && npm -w @popart/photoshop run package && node scripts/stage-ccx.mjs && node scripts/package-win.mjs",
+    "typecheck": "tsc --noEmit",
+    "icon": "node scripts/make-icon.mjs"
   },
-  "dependencies": {},
   "devDependencies": {
     "@popart/ui": "*",
+    "@types/node": "^22.0.0",
     "electron": "45.7.0",
     "electron-builder": "^26.18.0",
     "esbuild": "^0.24.0",
+    "resedit": "^2.0.3",
     "typescript": "^5.6.0",
-    "vite": "^5.4.0",
-    "@types/node": "^22.0.0"
+    "vite": "^5.4.0"
   },
   "build": {
     "appId": "app.popart.desktop",
@@ -37,14 +38,42 @@
     "asar": true,
     "win": {
       "target": [
-        "portable",
-        "zip"
+        "nsis",
+        "portable"
       ],
+      "icon": "build/icon.ico",
       "signAndEditExecutable": false,
       "artifactName": "PopArt-${version}-win-${arch}.${ext}"
     },
     "portable": {
       "artifactName": "PopArt-${version}-portable.exe"
-    }
+    },
+    "afterPack": "scripts/after-pack.cjs",
+    "extraResources": [
+      {
+        "from": "dist-extra/photoshop",
+        "to": "photoshop"
+      }
+    ],
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "PopArt",
+      "menuCategory": false,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico",
+      "uninstallDisplayName": "PopArt ${version}",
+      "deleteAppDataOnUninstall": false,
+      "runAfterFinish": true,
+      "include": "build/installer.nsh",
+      "artifactName": "PopArt-Setup-${version}.${ext}",
+      "differentialPackage": false
+    },
+    "publish": null
   }
 }

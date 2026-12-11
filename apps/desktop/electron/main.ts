@@ -112,6 +112,42 @@ ipcMain.handle("popart:reveal", (_e, file: string) => {
   if (typeof file === "string" && written.has(file)) shell.showItemInFolder(file);
 });
 
+/* ---------------- preset files ---------------- */
+
+const PRESET_FILTER: FileFilter = { name: "PopArt presets", extensions: ["json"] };
+const MAX_PRESET_BYTES = 2 * 1024 * 1024;
+
+ipcMain.handle("popart:save-presets", async (_e, json: unknown, name: unknown): Promise<string | null> => {
+  if (typeof json !== "string" || json.length > MAX_PRESET_BYTES) throw new Error("bad presets data");
+  const suggested = (typeof name === "string" ? name : "popart-presets.json").replace(/[<>:"/\\|?*\x00-\x1f]+/g, "") || "popart-presets.json";
+  const res = await dialog.showSaveDialog(win!, {
+    title: "Export presets",
+    defaultPath: path.join(lastDir || app.getPath("documents"), suggested),
+    filters: [PRESET_FILTER],
+    properties: ["showOverwriteConfirmation"],
+  });
+  if (res.canceled || !res.filePath) return null;
+  let target = res.filePath;
+  if (path.extname(target).toLowerCase() !== ".json") target += ".json";
+  await writeFile(target, json, "utf8");
+  written.add(target);
+  lastDir = path.dirname(target);
+  return target;
+});
+
+ipcMain.handle("popart:open-presets", async (): Promise<string | null> => {
+  const res = await dialog.showOpenDialog(win!, {
+    title: "Import presets",
+    defaultPath: lastDir || app.getPath("documents"),
+    filters: [PRESET_FILTER],
+    properties: ["openFile"],
+  });
+  const file = res.filePaths[0];
+  if (res.canceled || !file) return null;
+  if ((await stat(file)).size > MAX_PRESET_BYTES) throw new Error("That file is too large for a presets file.");
+  return readFile(file, "utf8");
+});
+
 /* ---------------- open ---------------- */
 
 async function openFile() {
@@ -130,6 +166,27 @@ async function openFile() {
   }
   lastDir = path.dirname(file);
   win.webContents.send("popart:open-file", { name: path.basename(file), data: new Uint8Array(await readFile(file)) });
+}
+
+/* ---------------- Photoshop panel ---------------- */
+
+/** The installer ships the panel in resources/photoshop. Opening the .ccx hands it to Creative Cloud. */
+async function installPhotoshopPanel() {
+  const ccx = path.join(process.resourcesPath, "photoshop", "popart-photoshop.ccx");
+  if (!app.isPackaged || !existsSync(ccx)) {
+    dialog.showErrorBox("Photoshop panel not found", "This build doesn't include the Photoshop panel. Use the installer build, or run npm run package:photoshop.");
+    return;
+  }
+  const error = await shell.openPath(ccx);
+  if (error) {
+    await dialog.showMessageBox(win!, {
+      type: "warning",
+      title: "Install Photoshop panel",
+      message: "Creative Cloud didn't open the panel installer.",
+      detail: `Make sure the Creative Cloud desktop app is installed, then double-click this file:\n${ccx}\n\n(${error})`,
+    });
+    shell.showItemInFolder(ccx);
+  }
 }
 
 /* ---------------- menu ---------------- */
@@ -164,6 +221,8 @@ function buildMenu() {
     {
       label: "&Help",
       submenu: [
+        { label: "Install &Photoshop panel...", click: () => void installPhotoshopPanel() },
+        { type: "separator" },
         {
           label: "&About PopArt",
           click: () =>

@@ -1,6 +1,12 @@
 /** Panel UI. Plain DOM so it runs on UXP in Photoshop 2022 and later. */
-import { DEFAULT_PARAMS, PRESETS, RANGES, withPreset, type PopParams, type PresetId } from "@popart/engine";
-import { applyToSelection, describeSelection, onSelectionChange, pickColor, readSelectionShape, removeFromSelection, activeKey } from "./photoshop";
+import {
+  DEFAULT_PARAMS, PRESETS, PRESET_FILE_NAME, PresetLibrary, RANGES, applyCustomPreset, simplifyForPreview, withPreset,
+  type PopParams, type PresetId,
+} from "@popart/engine";
+import {
+  applyToSelection, describeSelection, onSelectionChange, openPresetsFile, pickColor, readSelectionShape, removeFromSelection,
+  savePresetsFile, activeKey,
+} from "./photoshop";
 import { drawPreview, sampleShape } from "./preview";
 import type { Shape } from "@popart/engine";
 
@@ -83,6 +89,14 @@ async function apply() {
 
 let previewCtx: any = null;
 let previewShape: Shape = sampleShape();
+/** The preview draws a copy simplified to its own size; Apply always reads the layer in full. */
+let previewLight: Shape = previewShape;
+function setPreviewShape(shape: Shape) {
+  previewShape = shape;
+  const canvas = $("preview") as HTMLCanvasElement;
+  // x2 so it stays crisp on high-DPI screens
+  previewLight = simplifyForPreview(shape, 2 * Math.max(canvas.width || 268, canvas.height || 160));
+}
 let previewFront: string | undefined;
 let previewLayer = -1;
 let previewQueued = false;
@@ -100,7 +114,7 @@ function drawNow() {
   if (!previewCtx) return;
   try {
     const canvas = $("preview") as HTMLCanvasElement;
-    drawPreview(previewCtx, previewShape, params, { width: canvas.width, height: canvas.height, frontFill: previewFront ?? params.frontColor });
+    drawPreview(previewCtx, previewLight, params, { width: canvas.width, height: canvas.height, frontFill: previewFront ?? params.frontColor });
   } catch (e) {
     $("previewNote").textContent = `Preview failed: ${String((e as Error)?.message ?? e)}`;
   }
@@ -119,12 +133,12 @@ async function readPreviewShape() {
   try {
     const r = await readSelectionShape();
     if (r && r.shape.length) {
-      previewShape = r.shape;
+      setPreviewShape(r.shape);
       previewFront = r.frontColor;
       previewLayer = r.layerId;
       $("previewNote").textContent = "";
     } else {
-      previewShape = sampleShape();
+      setPreviewShape(sampleShape());
       previewFront = undefined;
       previewLayer = -1;
       $("previewNote").textContent = "Sample shape";
@@ -277,6 +291,81 @@ function setupPresets() {
   });
 }
 
+// ------------------------------------------------------------ my presets
+
+const library = new PresetLibrary(localStorage);
+
+function presetNote(t: string) { $("presetNote").textContent = t; }
+
+function fillPresets(selected = "") {
+  const sel = $("myPresets") as HTMLSelectElement;
+  while (sel.firstChild) sel.removeChild(sel.firstChild);
+  const head = document.createElement("option");
+  head.value = "";
+  head.textContent = library.list().length ? "Choose a saved preset…" : "No saved presets yet";
+  sel.appendChild(head);
+  for (const p of library.list()) {
+    const o = document.createElement("option");
+    o.value = p.name;
+    o.textContent = p.name;
+    sel.appendChild(o);
+  }
+  sel.value = selected;
+}
+
+function setupMyPresets() {
+  const sel = $("myPresets") as HTMLSelectElement;
+  const name = $("presetName") as HTMLInputElement;
+  sel.addEventListener("change", () => {
+    const p = library.get(sel.value);
+    if (!p) return;
+    params = applyCustomPreset(params, p);
+    name.value = p.name;
+    presetNote("");
+    refreshAll();
+    changed();
+  });
+  const save = () => {
+    try {
+      const n = library.save(name.value, params);
+      fillPresets(n);
+      presetNote(`Saved “${n}”.`);
+    } catch (e) {
+      presetNote(String((e as Error)?.message ?? e));
+    }
+  };
+  $("presetSave").addEventListener("click", save);
+  name.addEventListener("keydown", (e) => { if ((e as KeyboardEvent).key === "Enter") save(); });
+  $("presetDelete").addEventListener("click", () => {
+    const n = sel.value;
+    if (!n) return presetNote("Choose a preset to delete.");
+    if (library.remove(n)) { fillPresets(); presetNote(`Deleted “${n}”.`); }
+  });
+  $("presetExport").addEventListener("click", async (e) => {
+    e.preventDefault();
+    if (!library.list().length) return presetNote("Save a preset first.");
+    try {
+      const f = await savePresetsFile(library.exportText(), PRESET_FILE_NAME);
+      if (f) presetNote(`Exported to ${f}.`);
+    } catch (err) {
+      presetNote(`Export failed: ${String((err as Error)?.message ?? err)}`);
+    }
+  });
+  $("presetImport").addEventListener("click", async (e) => {
+    e.preventDefault();
+    try {
+      const text = await openPresetsFile();
+      if (text == null) return;
+      const n = library.importText(text);
+      fillPresets();
+      presetNote(`Imported ${n} preset${n === 1 ? "" : "s"}.`);
+    } catch (err) {
+      presetNote(String((err as Error)?.message ?? err));
+    }
+  });
+  fillPresets();
+}
+
 function refreshAll() {
   drawPad();
   sliderUpdaters.forEach((u) => u());
@@ -288,6 +377,7 @@ function saveUi() { localStorage.setItem(UI_KEY, JSON.stringify(ui)); }
 function init() {
   setupPad();
   setupPresets();
+  setupMyPresets();
   setupSliders();
   setupColors();
   setupSeg("outputMode", () => params.outputMode, (v) => { params.outputMode = v as PopParams["outputMode"]; changed(); });

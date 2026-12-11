@@ -9,3 +9,5 @@ export { sceneToSvg, shapeToPathData, ringToPathData, type SvgOptions } from "./
 export { renderScene, shapeToPath2D, type RenderLayers } from "./canvas";
 export { traceAlpha, type AlphaImage, type TraceOptions } from "./trace";
 export { parseSvgPath, flattenCubic } from "./svgpath";
+export { simplifyForPreview, pointCount } from "./preview";
+export * from "./presets";

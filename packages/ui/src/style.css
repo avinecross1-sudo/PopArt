@@ -56,3 +56,6 @@ input[type="color"] { width: 26px; height: 22px; border: 1px solid var(--line); 
 .row.labelled > span { color: var(--muted); font-size: 12px; }
 .status { font-size: 12px; margin: 8px 0 0; color: var(--text); word-break: break-word; }
 .status a { color: var(--accent); }
+#preset-delete, #preset-save { flex: 0 0 72px; }
+button:disabled { opacity: 0.45; cursor: default; border-color: var(--line); }
+.hint a { color: var(--accent); }
