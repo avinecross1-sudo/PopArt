@@ -1,0 +1,44 @@
+import "@popart/ui/style.css";
+import { mountPopArt, type Host } from "@popart/ui";
+import "./bridge";
+
+const bridge = window.popart;
+let lastPath: string | null = null;
+
+const MIME = { svg: "image/svg+xml", png: "image/png", webp: "image/webp" } as Record<string, string>;
+const base = (p: string) => p.split(/[\\/]/).pop() ?? p;
+
+const desktopHost: Host = {
+  subtitle: "for Windows",
+  exportHint:
+    "Merged saves one file. Split saves Shadow, Body and Front: a layered PSD, or separate SVG/PNG files that line up. " +
+    "SVG stays vector and editable in Illustrator, Inkscape and Affinity.",
+  async save(req) {
+    const res = await bridge.exportFiles(req);
+    if (!res || res.paths.length === 0) return null;
+    lastPath = res.paths[0];
+    return res.paths.length === 1 ? `Saved ${base(res.paths[0])}` : `Saved ${res.paths.length} files: ${res.paths.map(base).join(", ")}`;
+  },
+  revealLast() {
+    if (lastPath) bridge.reveal(lastPath);
+  },
+};
+
+const app = mountPopArt(document.getElementById("app")!, desktopHost);
+
+// Dropping a file anywhere else must not navigate the window away.
+window.addEventListener("dragover", (e) => e.preventDefault());
+window.addEventListener("drop", (e) => {
+  e.preventDefault();
+  const f = e.dataTransfer?.files?.[0];
+  if (f) app.loadFile(f);
+});
+
+bridge.onOpenFile(({ name, data }) => {
+  const ext = name.split(".").pop()?.toLowerCase() ?? "";
+  app.loadFile(new File([data as Uint8Array<ArrayBuffer>], name, { type: MIME[ext] ?? "" }));
+});
+bridge.onMenu((cmd) => {
+  if (cmd === "open") return; // handled in the main process (native dialog), arrives via onOpenFile
+  app.exportAs(cmd.slice("export-".length) as "svg" | "png" | "psd");
+});

@@ -13,16 +13,18 @@ both built on one shared vector engine.
 | Step | What | State |
 | --- | --- | --- |
 | 1 | Vector extrusion engine + browser playground | ✅ done |
-| 2 | Photoshop UXP plugin (Windows) | ✅ this branch, see [apps/photoshop](apps/photoshop/README.md) |
-| 3 | Standalone Windows app | planned |
+| 2 | Photoshop UXP plugin (Windows) | ✅ done, see [apps/photoshop](apps/photoshop/README.md) |
+| 3 | Standalone Windows app (Electron) | ✅ this branch, see [apps/desktop](apps/desktop/README.md) |
 | 4 | Polish and installers | planned |
 
 ## Repository layout
 
 ```
 packages/engine     @popart/engine: the shared TypeScript engine (no DOM needed except the canvas renderer)
+packages/ui         @popart/ui: the editor UI and exporters, shared by the playground and the desktop app
 apps/playground     Vite playground to try the engine with the prototype's controls
 apps/photoshop      UXP panel for Photoshop 2022+ (Windows) built on the same engine
+apps/desktop        standalone Windows app (Electron) running the same UI, no Photoshop needed
 ```
 
 ## Try it
@@ -34,6 +36,8 @@ npm test           # engine tests
 npm run typecheck
 npm run build:photoshop    # Photoshop panel into apps/photoshop/dist (load it with UXP Developer Tool)
 npm run package:photoshop  # .ccx installer for Creative Cloud
+npm run start:desktop      # standalone app (Electron)
+npm run package:desktop    # Windows portable .exe and .zip into apps/desktop/release
 ```
 
 In the playground, type text (it's rendered and traced to vector outlines), or load an SVG (paths used

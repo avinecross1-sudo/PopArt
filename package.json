@@ -8,11 +8,14 @@
   ],
   "scripts": {
     "test": "npm -w @popart/engine run test && npm -w @popart/photoshop run test",
-    "typecheck": "npm -w @popart/engine run typecheck && npm -w @popart/playground run typecheck && npm -w @popart/photoshop run typecheck",
+    "typecheck": "npm -w @popart/engine run typecheck && npm -w @popart/ui run typecheck && npm -w @popart/playground run typecheck && npm -w @popart/photoshop run typecheck && npm -w @popart/desktop run typecheck",
     "dev": "npm -w @popart/playground run dev",
     "build": "npm -w @popart/playground run build",
     "build:photoshop": "npm -w @popart/photoshop run build",
     "watch:photoshop": "npm -w @popart/photoshop run watch",
-    "package:photoshop": "npm -w @popart/photoshop run package"
+    "package:photoshop": "npm -w @popart/photoshop run package",
+    "build:desktop": "npm -w @popart/desktop run build",
+    "start:desktop": "npm -w @popart/desktop run start",
+    "package:desktop": "npm -w @popart/desktop run package"
   }
 }

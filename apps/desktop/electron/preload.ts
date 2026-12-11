@@ -1,0 +1,11 @@
+import { contextBridge, ipcRenderer } from "electron";
+import type { MenuCommand, OpenedFile, PopArtBridge } from "../src/bridge";
+
+const api: PopArtBridge = {
+  exportFiles: (p) => ipcRenderer.invoke("popart:export", p),
+  reveal: (path) => ipcRenderer.invoke("popart:reveal", path),
+  onOpenFile: (cb) => { ipcRenderer.on("popart:open-file", (_e, f: OpenedFile) => cb(f)); },
+  onMenu: (cb) => { ipcRenderer.on("popart:menu", (_e, cmd: MenuCommand) => cb(cmd)); },
+};
+
+contextBridge.exposeInMainWorld("popart", api);

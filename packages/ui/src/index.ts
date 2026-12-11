@@ -1,0 +1,444 @@
+import { writePsd } from "ag-psd";
+import { strToU8 } from "fflate";
+import {
+  DEFAULT_PARAMS, PRESETS, RANGES, buildScene, parseSvgPath, renderScene, sceneToSvg, traceAlpha, withPreset,
+  type PopParams, type PopScene, type PresetId, type Shape,
+} from "@popart/engine";
+import type { ExportFile, ExportFormat, Host } from "./host";
+
+export * from "./host";
+
+const MARKUP = /* html */ `
+<main class="app">
+  <section class="stage">
+    <div class="preview-wrap" id="drop"><canvas id="preview"></canvas><div class="drop-hint">Drop an SVG or PNG</div></div>
+    <div class="stats" id="stats"></div>
+  </section>
+
+  <aside class="panel">
+    <h1>PopArt <span id="subtitle"></span></h1>
+
+    <fieldset>
+      <legend>Input</legend>
+      <div class="row">
+        <input id="text" type="text" value="WILD" />
+      </div>
+      <div class="row">
+        <select id="font">
+          <option value="Impact, 'Arial Black', sans-serif">Impact</option>
+          <option value="'Arial Black', Arial, sans-serif">Arial Black</option>
+          <option value="Georgia, serif">Georgia</option>
+          <option value="'Comic Sans MS', 'Comic Sans', cursive">Comic Sans</option>
+          <option value="'Segoe UI', Roboto, sans-serif">Segoe UI</option>
+        </select>
+        <select id="weight">
+          <option value="900">Black</option>
+          <option value="700">Bold</option>
+          <option value="400">Regular</option>
+        </select>
+      </div>
+      <label class="file">Load SVG or PNG <input id="file" type="file" accept=".svg,image/svg+xml,image/png,image/webp" /></label>
+      <p class="hint" id="source-hint">Text is rendered and traced to vector outlines.</p>
+    </fieldset>
+
+    <fieldset>
+      <legend>Extrusion direction &amp; depth</legend>
+      <canvas id="pad" width="150" height="150"></canvas>
+      <div class="pad-readout" id="pad-readout"></div>
+      <div class="slider" data-key="perspective" data-label="Perspective"></div>
+      <div class="row colors">
+        <label><input type="color" id="bodyStartColor" /> Front depth</label>
+        <label><input type="color" id="bodyEndColor" /> Back depth</label>
+        <label><input type="color" id="frontColor" /> Face</label>
+      </div>
+      <div class="presets" id="presets"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Light &amp; bevel</legend>
+      <div class="slider" data-key="lightAngleDeg" data-label="Light angle"></div>
+      <div class="slider" data-key="bevelHighlight" data-label="Highlight"></div>
+      <div class="slider" data-key="bevelRadius" data-label="Bevel"></div>
+      <div class="slider" data-key="sideShading" data-label="Side shading" data-min="0" data-max="1" data-step="0.05"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Shadow &amp; output</legend>
+      <label class="check"><input type="checkbox" id="shadowEnabled" /> Drop shadow</label>
+      <div class="slider" data-key="shadowBlur" data-label="Shadow blur"></div>
+      <div class="row">
+        <select id="outputMode">
+          <option value="merged">Merged: one layer</option>
+          <option value="split">Split: Shadow + Body + Front</option>
+        </select>
+      </div>
+      <div class="row labelled">
+        <span>PNG / PSD size</span>
+        <select id="rasterScale">
+          <option value="1">1x</option>
+          <option value="2" selected>2x</option>
+          <option value="4">4x</option>
+        </select>
+      </div>
+      <div class="row">
+        <button id="export-svg" title="Vector, editable in Illustrator, Inkscape, Affinity">Export SVG</button>
+        <button id="export-png">Export PNG</button>
+        <button id="export-psd" title="Layered Photoshop file">Export PSD</button>
+      </div>
+      <p class="hint" id="export-hint"></p>
+      <p class="status" id="status" hidden><span id="status-text"></span> <a href="#" id="status-reveal" hidden>Show in folder</a></p>
+    </fieldset>
+
+    <p class="credit">Based on PopCraft 3D by kobaltGIT. This is a fork.</p>
+  </aside>
+</main>`;
+
+const SUPERSAMPLE = 4;
+const LAYERS = [
+  { id: "shadow", name: "Shadow" },
+  { id: "body", name: "Body" },
+  { id: "front", name: "Front" },
+] as const;
+const EXPORT_PAD = 4;
+
+type NumKey = "perspective" | "lightAngleDeg" | "bevelHighlight" | "bevelRadius" | "shadowBlur" | "sideShading";
+
+/** Mount the PopArt editor into `root`. The host decides how exports are saved. */
+export function mountPopArt(root: HTMLElement, host: Host) {
+  root.innerHTML = MARKUP;
+  const $ = <T extends HTMLElement>(id: string) => root.querySelector<T>(`#${id}`)!;
+
+  $("subtitle").textContent = host.subtitle;
+  $("export-hint").textContent = host.exportHint ?? "";
+
+  let params: PopParams = { ...DEFAULT_PARAMS };
+  let source: Shape = [];
+  let sourceLabel = "";
+  let baseName = "popart";
+  let scene: PopScene | null = null;
+
+  /* ---------------- input → outline ---------------- */
+
+  function textToShape(text: string, font: string, weight: string): Shape {
+    const size = 140 * SUPERSAMPLE;
+    const c = document.createElement("canvas");
+    const ctx = c.getContext("2d")!;
+    ctx.font = `${weight} ${size}px ${font}`;
+    const m = ctx.measureText(text || " ");
+    const pad = 8 * SUPERSAMPLE;
+    c.width = Math.ceil(m.width + pad * 2);
+    c.height = Math.ceil(size * 1.3 + pad * 2);
+    ctx.font = `${weight} ${size}px ${font}`;
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#000";
+    ctx.fillText(text, pad, c.height / 2);
+    const img = ctx.getImageData(0, 0, c.width, c.height);
+    return traceAlpha({ width: img.width, height: img.height, data: img.data }, { scale: 1 / SUPERSAMPLE, tolerance: 2 });
+  }
+
+  function imageToShape(img: HTMLImageElement): Shape {
+    const maxSide = 600 * SUPERSAMPLE;
+    const k = Math.min(SUPERSAMPLE, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.naturalWidth * k);
+    c.height = Math.round(img.naturalHeight * k);
+    const ctx = c.getContext("2d")!;
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    const data = ctx.getImageData(0, 0, c.width, c.height);
+    return traceAlpha({ width: c.width, height: c.height, data: data.data }, { scale: 1 / k, tolerance: 2 });
+  }
+
+  function svgTextToShape(svgText: string): Shape {
+    const doc = new DOMParser().parseFromString(svgText, "image/svg+xml");
+    const rings: Shape = [];
+    doc.querySelectorAll("path").forEach((p) => rings.push(...parseSvgPath(p.getAttribute("d") ?? "")));
+    doc.querySelectorAll("polygon").forEach((p) => {
+      const nums = (p.getAttribute("points") ?? "").trim().split(/[\s,]+/).map(Number);
+      const r = [];
+      for (let i = 0; i + 1 < nums.length; i += 2) r.push({ x: nums[i], y: nums[i + 1] });
+      if (r.length >= 3) rings.push(r);
+    });
+    doc.querySelectorAll("rect").forEach((el) => {
+      const x = +(el.getAttribute("x") ?? 0), y = +(el.getAttribute("y") ?? 0);
+      const w = +(el.getAttribute("width") ?? 0), h = +(el.getAttribute("height") ?? 0);
+      if (w > 0 && h > 0) rings.push([{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }]);
+    });
+    return rings;
+  }
+
+  const safeName = (s: string) => s.replace(/[<>:"/\\|?*\x00-\x1f]+/g, "").trim().slice(0, 60) || "popart";
+
+  function useText() {
+    const text = $<HTMLInputElement>("text").value;
+    source = textToShape(text, $<HTMLSelectElement>("font").value, $<HTMLSelectElement>("weight").value);
+    sourceLabel = "text (traced)";
+    baseName = safeName(text.toLowerCase().replace(/\s+/g, "-"));
+    $("source-hint").textContent = "Text is rendered and traced to vector outlines.";
+    schedule();
+  }
+
+  async function loadFile(file: File) {
+    const lower = file.name.toLowerCase();
+    if (file.type === "image/svg+xml" || lower.endsWith(".svg")) {
+      source = svgTextToShape(await file.text());
+      sourceLabel = `${file.name} (vector paths)`;
+      $("source-hint").textContent = "SVG paths are used directly (transforms are ignored).";
+    } else if (/^image\//.test(file.type) || /\.(png|webp)$/.test(lower)) {
+      const img = new Image();
+      img.src = URL.createObjectURL(file);
+      await img.decode();
+      source = imageToShape(img);
+      URL.revokeObjectURL(img.src);
+      sourceLabel = `${file.name} (edge traced)`;
+      $("source-hint").textContent = "The image's transparent edge is traced to vector outlines.";
+    } else {
+      showStatus(`Can't open ${file.name}: use an SVG or PNG.`, false);
+      return;
+    }
+    baseName = safeName(file.name.replace(/\.[^.]+$/, ""));
+    schedule();
+  }
+
+  $<HTMLInputElement>("file").addEventListener("change", (e) => {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (file) loadFile(file);
+    input.value = "";
+  });
+
+  const drop = $("drop");
+  drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("dragging"); });
+  drop.addEventListener("dragleave", () => drop.classList.remove("dragging"));
+  drop.addEventListener("drop", (e) => {
+    e.preventDefault();
+    drop.classList.remove("dragging");
+    const file = e.dataTransfer?.files?.[0];
+    if (file) loadFile(file);
+  });
+
+  ["text", "font", "weight"].forEach((id) => $(id).addEventListener("input", useText));
+
+  /* ---------------- controls ---------------- */
+
+  const sliders = new Map<NumKey, { input: HTMLInputElement; out: HTMLOutputElement }>();
+
+  root.querySelectorAll<HTMLDivElement>(".slider").forEach((el) => {
+    const key = el.dataset.key as NumKey;
+    const r = (RANGES as Record<string, { min: number; max: number; step: number }>)[key] ?? {
+      min: +el.dataset.min!, max: +el.dataset.max!, step: +el.dataset.step!,
+    };
+    el.innerHTML = `<span>${el.dataset.label}</span><input type="range" min="${r.min}" max="${r.max}" step="${r.step}"><output></output>`;
+    const input = el.querySelector("input")!, out = el.querySelector("output")!;
+    input.addEventListener("input", () => { params = { ...params, [key]: +input.value }; syncUI(); schedule(); });
+    sliders.set(key, { input, out });
+  });
+
+  const colorKeys = ["bodyStartColor", "bodyEndColor", "frontColor"] as const;
+  colorKeys.forEach((k) => $<HTMLInputElement>(k).addEventListener("input", (e) => {
+    params = { ...params, [k]: (e.target as HTMLInputElement).value };
+    schedule();
+  }));
+
+  $<HTMLInputElement>("shadowEnabled").addEventListener("change", (e) => {
+    params = { ...params, shadowEnabled: (e.target as HTMLInputElement).checked };
+    schedule();
+  });
+  $<HTMLSelectElement>("outputMode").addEventListener("change", (e) => {
+    params = { ...params, outputMode: (e.target as HTMLSelectElement).value as PopParams["outputMode"] };
+    schedule();
+  });
+
+  const presetBox = $("presets");
+  (Object.keys(PRESETS) as PresetId[]).forEach((id) => {
+    const b = document.createElement("button");
+    b.textContent = PRESETS[id].label;
+    b.addEventListener("click", () => { params = withPreset(params, id); syncUI(); schedule(); });
+    presetBox.appendChild(b);
+  });
+
+  /* ---------------- vector pad ---------------- */
+
+  const pad = $<HTMLCanvasElement>("pad");
+  const MAX_DIST = RANGES.distance.max;
+
+  function drawPad() {
+    const dpr = window.devicePixelRatio || 1;
+    const size = 150;
+    if (pad.width !== size * dpr) { pad.width = pad.height = size * dpr; pad.style.width = pad.style.height = `${size}px`; }
+    const ctx = pad.getContext("2d")!;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, size, size);
+    const c = size / 2, R = c - 8;
+    ctx.fillStyle = "#2a2b30";
+    ctx.beginPath(); ctx.arc(c, c, R, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#3a3c42"; ctx.lineWidth = 1;
+    [R * 0.5, R].forEach((r) => { ctx.beginPath(); ctx.arc(c, c, r, 0, Math.PI * 2); ctx.stroke(); });
+    ctx.beginPath(); ctx.moveTo(c - R, c); ctx.lineTo(c + R, c); ctx.moveTo(c, c - R); ctx.lineTo(c, c + R); ctx.stroke();
+    const a = (params.angleDeg * Math.PI) / 180, r = (params.distance / MAX_DIST) * R;
+    const hx = c + Math.cos(a) * r, hy = c + Math.sin(a) * r;
+    ctx.strokeStyle = "#3b82f6"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(c, c); ctx.lineTo(hx, hy); ctx.stroke();
+    ctx.fillStyle = "#9a9ca3"; ctx.beginPath(); ctx.arc(c, c, 2.5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#3b82f6"; ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(hx, hy, 7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    $("pad-readout").textContent = `${Math.round(params.angleDeg)} deg, ${Math.round(params.distance)} px`;
+  }
+
+  function padFromEvent(e: PointerEvent) {
+    const rect = pad.getBoundingClientRect();
+    const c = rect.width / 2, R = c - 8;
+    const dx = e.clientX - rect.left - c, dy = e.clientY - rect.top - c;
+    let angle = (Math.atan2(dy, dx) * 180) / Math.PI;
+    if (angle < 0) angle += 360;
+    const distance = Math.min(MAX_DIST, (Math.hypot(dx, dy) / R) * MAX_DIST);
+    params = { ...params, angleDeg: angle, distance };
+    drawPad();
+    schedule();
+  }
+  pad.addEventListener("pointerdown", (e) => { pad.setPointerCapture(e.pointerId); padFromEvent(e); });
+  pad.addEventListener("pointermove", (e) => { if (pad.hasPointerCapture(e.pointerId)) padFromEvent(e); });
+
+  /* ---------------- render loop ---------------- */
+
+  const preview = $<HTMLCanvasElement>("preview");
+  let pending = false;
+  function schedule() {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(() => { pending = false; rebuild(); });
+  }
+
+  function rebuild() {
+    const t0 = performance.now();
+    scene = buildScene(source, params);
+    const t1 = performance.now();
+    draw();
+    const t2 = performance.now();
+    const rings = scene.front.shape.length;
+    const pts = scene.front.shape.reduce((n, r) => n + r.length, 0);
+    $("stats").textContent =
+      `${sourceLabel} · ${rings} rings, ${pts} points · ${scene.body.faces.length} side faces · ` +
+      `${scene.front.bevel.length} bevel facets · build ${(t1 - t0).toFixed(1)} ms, paint ${(t2 - t1).toFixed(1)} ms`;
+  }
+
+  function draw() {
+    if (!scene) return;
+    const dpr = window.devicePixelRatio || 1;
+    const w = preview.clientWidth, h = preview.clientHeight;
+    if (preview.width !== Math.round(w * dpr) || preview.height !== Math.round(h * dpr)) {
+      preview.width = Math.round(w * dpr);
+      preview.height = Math.round(h * dpr);
+    }
+    const ctx = preview.getContext("2d")!;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, preview.width, preview.height);
+    const b = scene.bounds;
+    const bw = Math.max(1, b.maxX - b.minX), bh = Math.max(1, b.maxY - b.minY);
+    const k = Math.min((w * 0.86) / bw, (h * 0.86) / bh) * dpr;
+    ctx.setTransform(k, 0, 0, k, (preview.width - bw * k) / 2 - b.minX * k, (preview.height - bh * k) / 2 - b.minY * k);
+    renderScene(ctx, scene);
+  }
+  new ResizeObserver(() => draw()).observe(preview);
+
+  /* ---------------- export ---------------- */
+
+  const rasterScale = () => +$<HTMLSelectElement>("rasterScale").value || 2;
+
+  /** Render the scene (or some of its layers) on a canvas covering the full scene bounds, so layers line up. */
+  function renderToCanvas(sc: PopScene, layers: { shadow?: boolean; body?: boolean; front?: boolean }) {
+    const b = sc.bounds, k = rasterScale(), p = EXPORT_PAD;
+    const c = document.createElement("canvas");
+    c.width = Math.ceil((b.maxX - b.minX + p * 2) * k);
+    c.height = Math.ceil((b.maxY - b.minY + p * 2) * k);
+    const ctx = c.getContext("2d")!;
+    ctx.setTransform(k, 0, 0, k, (p - b.minX) * k, (p - b.minY) * k);
+    renderScene(ctx, sc, { shadow: false, body: false, front: false, ...layers });
+    return c;
+  }
+
+  const toPng = (c: HTMLCanvasElement) =>
+    new Promise<Uint8Array>((res, rej) =>
+      c.toBlob(async (b) => (b ? res(new Uint8Array(await b.arrayBuffer())) : rej(new Error("PNG encoding failed"))), "image/png"));
+
+  const splitLayers = (sc: PopScene) => LAYERS.filter((l) => l.id !== "shadow" || sc.shadow);
+
+  async function buildFiles(format: ExportFormat, sc: PopScene): Promise<ExportFile[]> {
+    const merged = params.outputMode === "merged";
+    if (format === "svg") {
+      if (merged) return [{ suffix: "", data: strToU8(sceneToSvg(sc, { mode: "merged" })) }];
+      // One layered SVG (Illustrator, Inkscape, Affinity) plus one SVG per layer, all on the same canvas.
+      return [
+        { suffix: "-layers", data: strToU8(sceneToSvg(sc, { mode: "split" })) },
+        ...splitLayers(sc).map((l) => ({ suffix: `-${l.id}`, data: strToU8(sceneToSvg(sc, { only: l.id })) })),
+      ];
+    }
+    if (format === "png") {
+      if (merged) return [{ suffix: "", data: await toPng(renderToCanvas(sc, { shadow: true, body: true, front: true })) }];
+      const out: ExportFile[] = [];
+      for (const l of splitLayers(sc)) out.push({ suffix: `-${l.id}`, data: await toPng(renderToCanvas(sc, { [l.id]: true })) });
+      return out;
+    }
+    // PSD: one file either way. Merged = a single layer, split = Shadow, Body, Front layers.
+    const all = renderToCanvas(sc, { shadow: true, body: true, front: true });
+    let children;
+    if (merged) {
+      children = [{ name: "PopArt", canvas: all }];
+    } else {
+      // Shadow pixels are painted at full strength and the layer opacity carries the shadow opacity,
+      // so it stays adjustable in Photoshop.
+      const solidShadow = sc.shadow ? { ...sc, shadow: { ...sc.shadow, opacity: 1 } } : sc;
+      children = splitLayers(sc).map((l) => ({
+        name: l.name,
+        canvas: renderToCanvas(l.id === "shadow" ? solidShadow : sc, { [l.id]: true }),
+        opacity: l.id === "shadow" ? sc.shadow!.opacity : 1,
+      }));
+    }
+    const buf = writePsd({ width: all.width, height: all.height, canvas: all, children });
+    return [{ suffix: "", data: new Uint8Array(buf) }];
+  }
+
+  function showStatus(text: string, canReveal: boolean) {
+    $("status").hidden = false;
+    $("status-text").textContent = text;
+    $("status-reveal").hidden = !(canReveal && host.revealLast);
+  }
+  $("status-reveal").addEventListener("click", (e) => { e.preventDefault(); host.revealLast?.(); });
+
+  async function doExport(format: ExportFormat) {
+    if (!scene) return;
+    try {
+      const files = await buildFiles(format, scene);
+      const msg = await host.save({ format, mode: params.outputMode, baseName, files });
+      if (msg) showStatus(msg, true);
+    } catch (err) {
+      showStatus(`Export failed: ${err instanceof Error ? err.message : String(err)}`, false);
+    }
+  }
+  (["svg", "png", "psd"] as const).forEach((f) => $(`export-${f}`).addEventListener("click", () => doExport(f)));
+
+  /* ---------------- init ---------------- */
+
+  function syncUI() {
+    for (const [key, { input, out }] of sliders) {
+      input.value = String(params[key]);
+      out.textContent = String(Math.round(params[key] * 100) / 100);
+    }
+    colorKeys.forEach((k) => ($<HTMLInputElement>(k).value = params[k]));
+    $<HTMLInputElement>("shadowEnabled").checked = params.shadowEnabled;
+    $<HTMLSelectElement>("outputMode").value = params.outputMode;
+    drawPad();
+  }
+
+  params = { ...params, angleDeg: 207, distance: 37 };
+  syncUI();
+  document.fonts.ready.then(useText);
+
+  return {
+    loadFile,
+    exportAs: doExport,
+    focusText: () => $<HTMLInputElement>("text").focus(),
+    openFilePicker: () => $<HTMLInputElement>("file").click(),
+  };
+}
+
+export type PopArtApp = ReturnType<typeof mountPopArt>;
