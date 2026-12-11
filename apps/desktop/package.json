@@ -1,7 +1,7 @@
 {
   "name": "@popart/desktop",
   "productName": "PopArt",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "PopArt 2.5D: standalone Windows app on the shared vector engine",
   "author": "PopArt (fork of PopCraft 3D by kobaltGIT)",

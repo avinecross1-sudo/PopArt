@@ -10,6 +10,7 @@ const base = (p: string) => p.split(/[\\/]/).pop() ?? p;
 
 const desktopHost: Host = {
   subtitle: "for Windows",
+  autoLoadFonts: true,
   exportHint:
     "Merged saves one file. Split saves Shadow, Body and Front: a layered PSD, or separate SVG/PNG files that line up. " +
     "SVG stays vector and editable in Illustrator, Inkscape and Affinity.",

@@ -5,7 +5,8 @@ An Electron app that runs the same editor as the playground (`@popart/ui`) on th
 
 ## Use it
 
-* Type text, or open an SVG or PNG with **File > Open** (Ctrl+O), the **Load SVG or PNG** link, or by dropping a file on the preview.
+* Type text and pick any font installed on Windows: the family list and the style list (Regular, Bold, Condensed, Black...) come from your installed fonts, including per-user installs, and the exact face you pick is used.
+* Or open an SVG or PNG with **File > Open** (Ctrl+O), the **Load SVG or PNG** link, or by dropping a file on the preview.
 * Shape it with the angle pad, presets, light, bevel and shadow controls.
 * Pick **Merged** (one layer) or **Split** (Shadow, Body, Front), then export:
 

@@ -26,6 +26,8 @@ export interface Host {
    * Throws on failure.
    */
   save(req: ExportRequest): Promise<string | null>;
+  /** Read the installed fonts on start (the desktop app grants the permission itself). */
+  autoLoadFonts?: boolean;
   /** Optional hint under the export buttons. */
   exportHint?: string;
   /** Optional action shown next to the status line after a successful save (e.g. "Show in folder"). */

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, shell, type FileFilter, type MenuItemConstructorOptions } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell, type FileFilter, type MenuItemConstructorOptions } from "electron";
 import { existsSync } from "node:fs";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -195,6 +195,9 @@ if (!app.requestSingleInstanceLock()) {
     }
   });
   app.whenReady().then(() => {
+    // Let the editor list the fonts installed on Windows (Local Font Access API). Nothing else is granted.
+    session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === "local-fonts");
+    session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === "local-fonts"));
     buildMenu();
     createWindow();
   });

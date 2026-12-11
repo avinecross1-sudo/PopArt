@@ -24,19 +24,20 @@ const MARKUP = /* html */ `
         <input id="text" type="text" value="WILD" />
       </div>
       <div class="row">
-        <select id="font">
+        <select id="font" title="Font family">
           <option value="Impact, 'Arial Black', sans-serif">Impact</option>
           <option value="'Arial Black', Arial, sans-serif">Arial Black</option>
           <option value="Georgia, serif">Georgia</option>
           <option value="'Comic Sans MS', 'Comic Sans', cursive">Comic Sans</option>
           <option value="'Segoe UI', Roboto, sans-serif">Segoe UI</option>
         </select>
-        <select id="weight">
+        <select id="weight" title="Font style">
           <option value="900">Black</option>
           <option value="700">Bold</option>
           <option value="400">Regular</option>
         </select>
       </div>
+      <p class="hint" id="font-hint"><a href="#" id="load-fonts" hidden>Use installed fonts</a></p>
       <label class="file">Load SVG or PNG <input id="file" type="file" accept=".svg,image/svg+xml,image/png,image/webp" /></label>
       <p class="hint" id="source-hint">Text is rendered and traced to vector outlines.</p>
     </fieldset>
@@ -170,7 +171,8 @@ export function mountPopArt(root: HTMLElement, host: Host) {
 
   function useText() {
     const text = $<HTMLInputElement>("text").value;
-    source = textToShape(text, $<HTMLSelectElement>("font").value, $<HTMLSelectElement>("weight").value);
+    const f = currentFont();
+    source = textToShape(text, f.family, f.weight);
     sourceLabel = "text (traced)";
     baseName = safeName(text.toLowerCase().replace(/\s+/g, "-"));
     $("source-hint").textContent = "Text is rendered and traced to vector outlines.";
@@ -216,7 +218,108 @@ export function mountPopArt(root: HTMLElement, host: Host) {
     if (file) loadFile(file);
   });
 
-  ["text", "font", "weight"].forEach((id) => $(id).addEventListener("input", useText));
+  $("text").addEventListener("input", useText);
+  $("font").addEventListener("change", () => { if (localFonts) fillStyles(); void selectFace(); });
+  $("weight").addEventListener("change", () => void selectFace());
+
+  /* ---------------- installed fonts (Local Font Access API) ---------------- */
+
+  interface LocalFace { family: string; style: string; fullName: string; postscriptName: string; blob(): Promise<Blob> }
+  /** family → faces, when the installed fonts were read. Null = built-in fallback list. */
+  let localFonts: Map<string, LocalFace[]> | null = null;
+  /** CSS family name to render with, set once the chosen installed face is loaded. */
+  let activeFace: string | null = null;
+  const loadedFaces = new Map<string, string>();
+  let faceSeq = 0;
+
+  const queryLocalFonts = (window as unknown as { queryLocalFonts?: () => Promise<LocalFace[]> }).queryLocalFonts;
+
+  function currentFont(): { family: string; weight: string } {
+    if (localFonts && activeFace) return { family: `"${activeFace}"`, weight: "400" };
+    if (localFonts) return { family: `"${$<HTMLSelectElement>("font").value}", sans-serif`, weight: "400" };
+    return { family: $<HTMLSelectElement>("font").value, weight: $<HTMLSelectElement>("weight").value };
+  }
+
+  const STYLE_ORDER = ["regular", "normal", "roman", "book", "medium", "bold"];
+  const styleRank = (s: string) => { const i = STYLE_ORDER.indexOf(s.toLowerCase()); return i < 0 ? 99 : i; };
+
+  function fillStyles() {
+    const faces = localFonts?.get($<HTMLSelectElement>("font").value) ?? [];
+    const sel = $<HTMLSelectElement>("weight");
+    sel.innerHTML = "";
+    [...faces].sort((a, b) => styleRank(a.style) - styleRank(b.style) || a.style.localeCompare(b.style)).forEach((f) => {
+      const o = document.createElement("option");
+      o.value = f.postscriptName;
+      o.textContent = f.style;
+      sel.appendChild(o);
+    });
+  }
+
+  /** Register the chosen installed face under its own name, so the exact style (Condensed, Black, ...) is used. */
+  async function selectFace() {
+    if (!localFonts) return useText();
+    const faces = localFonts.get($<HTMLSelectElement>("font").value) ?? [];
+    const face = faces.find((f) => f.postscriptName === $<HTMLSelectElement>("weight").value) ?? faces[0];
+    if (!face) return useText();
+    let name = loadedFaces.get(face.postscriptName);
+    if (!name) {
+      name = `pa-face-${++faceSeq}`;
+      const esc = (x: string) => x.replace(/["\\]/g, "");
+      let ff = new FontFace(name, `local("${esc(face.postscriptName)}"), local("${esc(face.fullName)}")`);
+      try {
+        await ff.load();
+      } catch {
+        ff = new FontFace(name, await (await face.blob()).arrayBuffer());
+        try { await ff.load(); } catch { name = ""; }
+      }
+      if (name) { document.fonts.add(ff); loadedFaces.set(face.postscriptName, name); }
+    }
+    activeFace = name || null;
+    $("font-hint").textContent = name ? `${face.fullName} · ${localFonts.size} installed families` : `Couldn't load ${face.fullName}; using a fallback font.`;
+    useText();
+  }
+
+  async function loadInstalledFonts() {
+    if (!queryLocalFonts) return;
+    let faces: LocalFace[];
+    try {
+      faces = await queryLocalFonts();
+    } catch {
+      faces = [];
+    }
+    if (!faces.length) {
+      $("font-hint").textContent = "Installed fonts aren't available here; using the built-in list.";
+      return;
+    }
+    const prevLabel = $<HTMLSelectElement>("font").selectedOptions[0]?.textContent ?? "Impact";
+    const map = new Map<string, LocalFace[]>();
+    for (const f of faces) {
+      if (!map.has(f.family)) map.set(f.family, []);
+      map.get(f.family)!.push(f);
+    }
+    localFonts = map;
+    const sel = $<HTMLSelectElement>("font");
+    sel.innerHTML = "";
+    [...map.keys()].sort((a, b) => a.localeCompare(b)).forEach((fam) => {
+      const o = document.createElement("option");
+      o.value = o.textContent = fam;
+      sel.appendChild(o);
+    });
+    sel.value = map.has(prevLabel) ? prevLabel : map.has("Impact") ? "Impact" : sel.options[0].value;
+    fillStyles();
+    $("font-hint").textContent = `${map.size} installed font families`;
+    await selectFace();
+  }
+
+  if (queryLocalFonts) {
+    if (host.autoLoadFonts) {
+      void loadInstalledFonts();
+    } else {
+      const link = $("load-fonts");
+      link.hidden = false;
+      link.addEventListener("click", (e) => { e.preventDefault(); void loadInstalledFonts(); });
+    }
+  }
 
   /* ---------------- controls ---------------- */
 
