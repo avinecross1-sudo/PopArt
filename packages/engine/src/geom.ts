@@ -65,6 +65,7 @@ function execute(type: ClipperLib.ClipType, subject: Shape[], clip: Shape[]): Sh
 /** Union of any number of shapes (non-zero fill). Output has consistent winding: outers positive, holes negative. */
 export const union = (...shapes: Shape[]): Shape => execute(ClipperLib.ClipType.ctUnion, shapes, []);
 export const difference = (a: Shape, b: Shape): Shape => execute(ClipperLib.ClipType.ctDifference, [a], [b]);
+export const xor = (a: Shape, b: Shape): Shape => execute(ClipperLib.ClipType.ctXor, [a], [b]);
 export const intersection = (a: Shape, b: Shape): Shape => execute(ClipperLib.ClipType.ctIntersection, [a], [b]);
 
 /** Normalize any input (self-intersecting, mixed winding) into clean non-zero rings. */

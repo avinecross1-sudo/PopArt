@@ -8,4 +8,4 @@ export { buildScene, type BuildOptions } from "./scene";
 export { sceneToSvg, shapeToPathData, ringToPathData, type SvgOptions } from "./svg";
 export { renderScene, shapeToPath2D, type RenderLayers } from "./canvas";
 export { traceAlpha, type AlphaImage, type TraceOptions } from "./trace";
-export { parseSvgPath } from "./svgpath";
+export { parseSvgPath, flattenCubic } from "./svgpath";

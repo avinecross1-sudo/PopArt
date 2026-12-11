@@ -1,0 +1,203 @@
+/**
+ * Runs the real Photoshop glue (src/photoshop.ts) against a small fake of the UXP host:
+ * a layer tree, the active layer, the Work Path and the batchPlay commands the plugin sends.
+ * It checks layer order, grouping, clipping and re-apply / remove; it cannot check how Photoshop renders.
+ */
+import { beforeAll, describe, expect, it } from "vitest";
+import { boundsOf, DEFAULT_PARAMS } from "@popart/engine";
+import { pathContentsToShape, shapeToPathContents } from "../src/pspath";
+
+type Parent = FakeDoc | FakeLayer;
+let nextId = 1;
+
+class FakeLayer {
+  id = nextId++;
+  parent!: Parent;
+  isClippingMask = false;
+  opacity = 100;
+  feather = 0;
+  path: any = null;
+  layers?: FakeLayer[];
+  constructor(public name: string, public layerKind: number, public extra: Record<string, any> = {}) {
+    if (layerKind === 7) this.layers = [];
+  }
+  get siblings(): FakeLayer[] { return this.parent.layers!; }
+  get bounds() {
+    const b = this.path ? boundsOf([pathContentsToShape(this.path, metrics)]) : { minX: 0, minY: 0, maxX: 10, maxY: 10 };
+    return { left: b.minX, top: b.minY, right: b.maxX, bottom: b.maxY };
+  }
+  get boundsNoEffects() { return this.bounds; }
+  move(rel: FakeLayer, where: string) {
+    this.detach();
+    const list = rel.siblings;
+    const i = list.indexOf(rel);
+    list.splice(where === "placeBefore" ? i : i + 1, 0, this);
+    this.parent = rel.parent;
+  }
+  detach() { this.siblings.splice(this.siblings.indexOf(this), 1); }
+  delete() { this.detach(); if (doc.active === this) doc.active = null; }
+  async scale() {}
+  async translate() {}
+}
+
+class FakeDoc {
+  id = 1;
+  width = 800;
+  height = 400;
+  resolution = 144;
+  layers: FakeLayer[] = [];
+  active: FakeLayer | null = null;
+  workPath: any = null;
+  get activeLayers() { return this.active ? [this.active] : []; }
+  add(l: FakeLayer, parent: Parent = this, index = 0) { l.parent = parent; parent.layers!.splice(index, 0, l); return l; }
+  async groupLayers(ls: FakeLayer[]) {
+    const g = new FakeLayer("Group", 7);
+    const first = ls[0];
+    const parent = first.parent;
+    const top = Math.min(...ls.map((l) => l.siblings.indexOf(l)));
+    const ordered = [...ls].sort((a, b) => a.siblings.indexOf(b) - b.siblings.indexOf(a)).reverse();
+    for (const l of ls) l.detach();
+    this.add(g, parent, Math.min(top, parent.layers!.length));
+    for (const l of ordered) { l.parent = g; g.layers!.push(l); }
+    return g;
+  }
+}
+
+const metrics = { width: 800, height: 400, resolution: 144 };
+let doc: FakeDoc;
+const log: string[] = [];
+
+function find(list: FakeLayer[], id: number): FakeLayer | null {
+  for (const l of list) {
+    if (l.id === id) return l;
+    if (l.layers) { const f = find(l.layers, id); if (f) return f; }
+  }
+  return null;
+}
+
+function play(d: any): any {
+  const t = d._target ?? [];
+  log.push(d._obj);
+  switch (d._obj) {
+    case "get":
+      if (t[0]?._ref === "layer" && t[0]._id !== undefined) {
+        const l = find(doc.layers, t[0]._id)!;
+        return { layerKind: l.layerKind, name: l.name };
+      }
+      if (t[0]?._property === "workPath") {
+        if (!doc.workPath) throw new Error("no work path");
+        return { pathContents: doc.workPath };
+      }
+      if (t[0]?._property === "layerID") return { layerID: doc.active!.id };
+      if (t[0]?._value === "vectorMask") return { pathContents: doc.active!.path };
+      throw new Error("unknown get");
+    case "select":
+      doc.active = find(doc.layers, t[0]._id);
+      return {};
+    case "set":
+      if (t[0]?._property === "workPath") { doc.workPath = d.to; return {}; }
+      if (d.to?.opacity) doc.active!.opacity = d.to.opacity._value;
+      if (d.to?.vectorMaskFeather) doc.active!.feather = d.to.vectorMaskFeather._value;
+      return {};
+    case "delete":
+      doc.workPath = null;
+      return {};
+    case "make": {
+      if (t[0]?._ref === "path") {
+        doc.workPath = doc.active!.extra.glyphs;
+        return {};
+      }
+      const a = doc.active!;
+      const l = new FakeLayer(d.using.name, 4);
+      l.path = doc.workPath;
+      doc.add(l, a.parent, a.siblings.indexOf(a));
+      doc.active = l;
+      return {};
+    }
+    case "placeEvent": {
+      const a = doc.active!;
+      const l = new FakeLayer("placed", 5);
+      doc.add(l, a.parent, a.siblings.indexOf(a));
+      doc.active = l;
+      return {};
+    }
+    default:
+      throw new Error(`unexpected ${d._obj}`);
+  }
+}
+
+const store = new Map<string, string>();
+let ps: typeof import("../src/photoshop");
+
+beforeAll(async () => {
+  (globalThis as any).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+  };
+  (globalThis as any).__popartHost = (m: string) =>
+    m === "photoshop"
+      ? {
+          app: { get activeDocument() { return doc; } },
+          core: { executeAsModal: async (fn: any) => fn({ hostControl: { suspendHistory: async () => 1, resumeHistory: async () => {} } }) },
+          action: { batchPlay: async (ds: any[]) => ds.map(play), addNotificationListener: () => {} },
+          constants: { ElementPlacement: { PLACEBEFORE: "placeBefore", PLACEAFTER: "placeAfter" }, AnchorPosition: { TOPLEFT: "topLeft" } },
+        }
+      : { storage: { localFileSystem: { getTemporaryFolder: async () => ({ createFile: async () => ({ write: async () => {} }) }), createSessionToken: () => "token" } } };
+  ps = await import("../src/photoshop");
+});
+
+function setupDoc() {
+  doc = new FakeDoc();
+  const bg = doc.add(new FakeLayer("Background", 12));
+  const glyphs = shapeToPathContents([
+    [{ x: 100, y: 100 }, { x: 200, y: 100 }, { x: 200, y: 200 }, { x: 100, y: 200 }],
+    [{ x: 130, y: 130 }, { x: 130, y: 170 }, { x: 170, y: 170 }, { x: 170, y: 130 }],
+  ]);
+  const text = doc.add(new FakeLayer("POP", 3, { glyphs }));
+  doc.active = text;
+  return { bg, text };
+}
+
+const names = (ls: FakeLayer[] | undefined) => (ls ?? []).map((l) => l.name);
+
+describe("Photoshop glue against a fake host", () => {
+  it("applies in merged mode: one group, body below the live text, bevel clipped above it", async () => {
+    const { text } = setupDoc();
+    const r = await ps.applyToSelection({ ...DEFAULT_PARAMS, outputMode: "merged" }, { bodyAs: "shapes", maxFaceLayers: 300 });
+    expect(names(doc.layers)).toEqual(["PopArt · POP", "Background"]);
+    const g = doc.layers[0];
+    const kids = names(g.layers);
+    const ti = kids.indexOf("POP");
+    expect(kids[kids.length - 1]).toBe("Shadow");
+    expect(kids[kids.length - 2]).toBe("Body base");
+    expect(kids.slice(ti + 1, -2).every((n) => n.startsWith("Side "))).toBe(true);
+    expect(kids.slice(0, ti).every((n) => n.startsWith("Bevel "))).toBe(true);
+    expect(g.layers!.slice(0, ti).every((l) => l.isClippingMask)).toBe(true);
+    expect(g.layers!.find((l) => l.name === "Shadow")!.feather).toBeGreaterThan(0);
+    expect(r.layers).toBe(g.layers!.length - 1);
+    expect(doc.active).toBe(text);
+    expect(doc.workPath).toBeNull(); // the temporary work path was cleaned up
+    expect(log).not.toContain("placeEvent");
+  });
+
+  it("re-applies in split mode, replacing the earlier result", async () => {
+    await ps.applyToSelection({ ...DEFAULT_PARAMS, outputMode: "split" }, { bodyAs: "shapes", maxFaceLayers: 300 });
+    expect(names(doc.layers)).toEqual(["PopArt · POP", "Background"]);
+    const g = doc.layers[0];
+    expect(names(g.layers)).toEqual(["Front", "Body", "Shadow"]);
+    expect(names(g.layers![0].layers).pop()).toBe("POP");
+  });
+
+  it("re-applies from the result group too, and can use a Smart Object body", async () => {
+    doc.active = doc.layers[0];
+    const r = await ps.applyToSelection({ ...DEFAULT_PARAMS, outputMode: "merged" }, { bodyAs: "smartObject", maxFaceLayers: 300 });
+    expect(r.bodyAs).toBe("smartObject");
+    expect(names(doc.layers)).toEqual(["PopArt · POP", "Background"]);
+    expect(names(doc.layers[0].layers)).toContain("Body");
+  });
+
+  it("removes the result and puts the text back", async () => {
+    expect(await ps.removeFromSelection()).toBe(true);
+    expect(names(doc.layers)).toEqual(["POP", "Background"]);
+  });
+});

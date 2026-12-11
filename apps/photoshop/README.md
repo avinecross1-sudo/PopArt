@@ -1,0 +1,80 @@
+# PopArt 2.5D for Photoshop
+
+A UXP panel for **Photoshop 2022 (23.0) and later on Windows**. It reads the selected layer, builds the
+2.5D pop-out with the shared `@popart/engine`, and writes it back into the document as editable layers.
+
+> Based on **PopCraft 3D** by **kobaltGIT**. Controls, ranges and presets follow the original.
+
+## Install
+
+**Quick (packaged):** double-click `popart-photoshop-0.2.0.ccx`. Creative Cloud installs it; then open
+**Plugins > PopArt 2.5D**. (Creative Cloud warns that the plugin isn't from the Marketplace.)
+
+**From source (for development):**
+
+```bash
+npm install
+npm run build:photoshop      # writes apps/photoshop/dist
+npm run package:photoshop    # also writes apps/photoshop/popart-photoshop-<version>.ccx
+```
+
+In **UXP Developer Tool** (install it from Creative Cloud): *Add Plugin* > pick `apps/photoshop/dist/manifest.json` >
+*Load*. Use `npm run watch:photoshop` and *Reload* in UXP Developer Tool while you edit.
+
+## Use
+
+1. Select a **text layer**, a **shape layer**, or a **pixel layer** (logos, cutouts).
+2. Set the angle pad (direction and depth), perspective, colours, light, bevel and shadow, or pick a preset.
+3. Press **Apply**. With **Live** on, every change re-applies after a short pause.
+
+Apply again with the original layer *or* the result group selected to replace the result. **Remove** deletes the
+result and puts the original layer back. Each Apply is one step in History.
+
+### What gets written
+
+| Part | Photoshop layers | Editable as |
+| --- | --- | --- |
+| Shadow | one shape layer, solid colour, layer opacity, **vector mask feather** for the blur | path, colour, feather |
+| Body | a base shape (the silhouette) plus one **gradient-filled shape layer per side face**, back to front | paths and gradients |
+| Front | **your original layer, untouched** (live text stays live text) | as before |
+| Bevel | a few shape layers (white and black facets grouped by opacity), **clipped** to the front | paths, opacity |
+
+**Merged** puts all of it in one group `PopArt · <layer name>`. **Split** makes that group hold three groups:
+*Shadow*, *Body* and *Front*.
+
+**Body: Smart Object** places the body as one vector Smart Object (the same SVG the playground exports) instead of
+separate face layers. Use it for very detailed shapes; the plugin switches to it on its own above 300 faces.
+
+Everything is drawn by the engine (bevel, light, shadow), not by Photoshop layer styles, so the panel, the playground
+and the coming standalone app give the same picture.
+
+### Reading the source
+
+* **Text:** Photoshop's *Create Work Path* gives the exact glyph outlines; the text layer stays live. An existing Work Path is saved and put back.
+* **Shape:** the layer's vector mask path, including combine operations (add, subtract, intersect, exclude).
+* **Pixels:** the transparency edge is traced by the engine (Photoshop 24.2+ Imaging API). On older Photoshop it
+  falls back to *selection > Work Path*, which rounds corners a little.
+
+## Things to check on a real Photoshop
+
+The Photoshop calls can't run in CI, so `test/host.test.ts` runs the plugin against a fake host (layer order,
+grouping, clipping, re-apply, remove, Work Path clean-up). These depend on Photoshop itself and need a look on Windows:
+
+* **Side-face gradients** map the engine's start and end points onto Photoshop's angle / scale / offset with
+  "Align with layer" on. The 100 % length is assumed to be the layer's extent along the angle
+  (`src/gradient.ts`, `referenceLength`). If faces look stretched or squashed, that one function is the place to fix.
+* **Curve handles**: `forward` is read as the outgoing handle (`HANDLES` in `src/pspath.ts`). If curved shape layers
+  come out lumpy, swap the two.
+* **Path units**: a one-time calibration square per document corrects Photoshop builds that read path pixels at 72 ppi.
+
+## Layout
+
+```
+src/main.ts         panel UI (angle pad, sliders, presets, colours, output options)
+src/photoshop.ts    everything that talks to Photoshop (read source, create layers, group, remove)
+src/plan.ts         engine scene -> list of layers to create (pure)
+src/descriptors.ts  batchPlay descriptors (pure)
+src/pspath.ts       Photoshop path <-> engine shape (pure)
+src/gradient.ts     engine gradient -> Photoshop gradient fill placement (pure)
+static/             manifest.json, index.html, style.css, icons
+```
