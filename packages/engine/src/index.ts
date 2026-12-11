@@ -1,0 +1,11 @@
+export * from "./types";
+export * from "./params";
+export * from "./geom";
+export * from "./color";
+export { buildBody, extrusionVector, lightVector, makeBackMap, outwardNormal, shadingNormals, windingSign } from "./extrude";
+export { buildBevel } from "./bevel";
+export { buildScene, type BuildOptions } from "./scene";
+export { sceneToSvg, shapeToPathData, ringToPathData, type SvgOptions } from "./svg";
+export { renderScene, shapeToPath2D, type RenderLayers } from "./canvas";
+export { traceAlpha, type AlphaImage, type TraceOptions } from "./trace";
+export { parseSvgPath } from "./svgpath";
