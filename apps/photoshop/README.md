@@ -78,6 +78,8 @@ and the coming standalone app give the same picture.
 ### Reading the source
 
 * **Text:** Photoshop's *Create Work Path* gives the exact glyph outlines; the text layer stays live. An existing Work Path is saved and put back.
+  If Photoshop can't outline the text (typically a font that isn't installed on this computer), the panel traces
+  the text's pixels instead and says so in the status line. Install the font for exact vector edges.
 * **Shape:** the layer's vector mask path, including combine operations (add, subtract, intersect, exclude).
 * **Pixels:** the transparency edge is traced by the engine (Photoshop 24.2+ Imaging API). On older Photoshop it
   falls back to *selection > Work Path*, which rounds corners a little.
