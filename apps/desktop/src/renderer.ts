@@ -1,5 +1,6 @@
 import "@popart/ui/style.css";
 import { mountPopArt, type Host } from "@popart/ui";
+import { parseSvgPath } from "@popart/engine";
 import "./bridge";
 
 const bridge = window.popart;
@@ -45,6 +46,18 @@ window.addEventListener("drop", (e) => {
 bridge.onOpenFile(({ name, data }) => {
   const ext = name.split(".").pop()?.toLowerCase() ?? "";
   app.loadFile(new File([data as Uint8Array<ArrayBuffer>], name, { type: MIME[ext] ?? "" }));
+});
+const KIND = { text: "Text layer", shape: "Shape layer", pixel: "Pixel layer" } as const;
+bridge.onLayer((l) => {
+  app.loadShape(parseSvgPath(l.path), {
+    label: `${KIND[l.kind]} “${l.name}” from Photoshop`,
+    hint:
+      l.kind === "pixel"
+        ? "Sent from Photoshop: the layer's transparent edge, traced to vector outlines."
+        : "Sent from Photoshop: the layer's exact vector outlines. Edit it there and send again to update.",
+    name: l.text || l.name,
+    frontColor: l.frontColor,
+  });
 });
 bridge.onMenu((cmd) => {
   if (cmd === "open") return; // handled in the main process (native dialog), arrives via onOpenFile
