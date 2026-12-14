@@ -304,3 +304,24 @@ describe("Photoshop glue against a fake host", () => {
     expect(ps.previewTargetSize({ left: 0, top: 0, right: 800, bottom: 400 }, 1200)).toBeUndefined();
   });
 });
+
+describe("Send to PopArt app: reading the layer", () => {
+  it("reads a text layer's outline without leaving a Work Path, and from a result group reads its source", async () => {
+    const { text } = setupDoc();
+    const r = (await ps.readSelectionForApp())!;
+    expect(r.kind).toBe("text");
+    expect(r.name).toBe("POP");
+    expect(r.shape.length).toBe(2);
+    expect(boundsOf([r.shape])).toMatchObject({ minX: 100, minY: 100, maxX: 200, maxY: 200 });
+    expect(doc.workPath).toBeNull();
+    expect(doc.active).toBe(text);
+
+    await ps.applyToSelection({ ...DEFAULT_PARAMS, outputMode: "merged" }, { bodyAs: "shapes", maxFaceLayers: 300 });
+    const group = doc.layers[0];
+    doc.active = group;
+    const again = (await ps.readSelectionForApp())!;
+    expect(again.name).toBe("POP");
+    expect(again.shape.length).toBe(2);
+    expect(doc.active).toBe(group);
+  });
+});

@@ -216,6 +216,23 @@ export function mountPopArt(root: HTMLElement, host: Host) {
     schedule();
   }
 
+  /** Use an outline that arrived from elsewhere (the Photoshop panel's "Send to PopArt app"). */
+  function loadShape(shape: Shape, opts: { label: string; hint: string; name: string; frontColor?: string }) {
+    if (!shape.length) {
+      showStatus(`${opts.label}: the layer has no outline to use.`, false);
+      return;
+    }
+    source = shape;
+    sourceLabel = opts.label;
+    baseName = safeName(opts.name.toLowerCase().replace(/\s+/g, "-"));
+    $("source-hint").textContent = opts.hint;
+    if (opts.frontColor) {
+      params = { ...params, frontColor: opts.frontColor };
+      syncUI();
+    }
+    schedule();
+  }
+
   $<HTMLInputElement>("file").addEventListener("change", (e) => {
     const input = e.target as HTMLInputElement;
     const file = input.files?.[0];
@@ -639,10 +656,12 @@ export function mountPopArt(root: HTMLElement, host: Host) {
 
   params = { ...params, angleDeg: 207, distance: 37 };
   syncUI();
-  document.fonts.ready.then(useText);
+  // Skip the default text if a layer already arrived from Photoshop while fonts were loading.
+  document.fonts.ready.then(() => { if (!sourceLabel) useText(); });
 
   return {
     loadFile,
+    loadShape,
     exportAs: doExport,
     focusText: () => $<HTMLInputElement>("text").focus(),
     openFilePicker: () => $<HTMLInputElement>("file").click(),

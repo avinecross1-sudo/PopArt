@@ -40,6 +40,10 @@ In **UXP Developer Tool** (install it from Creative Cloud): *Add Plugin* > pick 
 5. Keep looks you like under **My presets**: type a name, **Save**; pick it from the list later. **Export…** and
    **Import…** move them as `popart-presets.json`, the same file the standalone app uses. (The panel asks Photoshop
    for file access only through these Save/Open dialogs.)
+6. **Send to app** opens the selected layer in the PopArt desktop app (0.5.0 or later) to style and export it there.
+   Text and shape layers go as their exact vector outlines; pixel layers are traced from their transparency.
+   If the app isn't running, the panel starts it (Windows asks once whether Photoshop may open PopArt links).
+   With a PopArt result selected, its original layer is sent. Reading the layer leaves no History step.
 
 ### Big documents
 
@@ -88,6 +92,9 @@ grouping, clipping, re-apply, remove, Work Path clean-up). These depend on Photo
   (`src/gradient.ts`, `referenceLength`). If faces look stretched or squashed, that one function is the place to fix.
 * **Curve handles**: `forward` is read as the outgoing handle (`HANDLES` in `src/pspath.ts`). If curved shape layers
   come out lumpy, swap the two.
+* **Send to app**: the panel posts to `http://127.0.0.1:47823` (allowed in the manifest's `network` permission)
+  and starts the app with `popart://open` (`launchProcess` permission). Check that Photoshop shows its consent
+  prompt the first time and that the layer appears in the app.
 * **Path units**: a one-time calibration square per document corrects Photoshop builds that read path pixels at 72 ppi.
 
 ## Layout

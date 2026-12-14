@@ -11,3 +11,4 @@ export { traceAlpha, type AlphaImage, type TraceOptions } from "./trace";
 export { parseSvgPath, flattenCubic } from "./svgpath";
 export { simplifyForPreview, pointCount } from "./preview";
 export * from "./presets";
+export * from "./handoff";

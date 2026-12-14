@@ -1,7 +1,11 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell, type FileFilter, type MenuItemConstructorOptions } from "electron";
 import { existsSync } from "node:fs";
 import { readFile, stat, writeFile } from "node:fs/promises";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import path from "node:path";
+import {
+  HANDOFF_HEADER, HANDOFF_LAYER, HANDOFF_MAX_BYTES, HANDOFF_PING, HANDOFF_PORT, HANDOFF_SCHEME, parseHandoff, type LayerHandoff,
+} from "@popart/engine/src/handoff";
 import type { ExportPayload, ExportResult, MenuCommand } from "../src/bridge";
 
 const FILTERS: Record<ExportPayload["format"], FileFilter> = {
@@ -35,12 +39,26 @@ function createWindow() {
     },
   });
   win.once("ready-to-show", () => win?.show());
+  win.webContents.on("did-finish-load", () => {
+    rendererReady = true;
+    flushLayers();
+  });
   win.loadFile(path.join(__dirname, "renderer", "index.html"));
 
   // The app never navigates or opens other windows.
   win.webContents.on("will-navigate", (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  win.on("closed", () => (win = null));
+  win.on("closed", () => {
+    win = null;
+    rendererReady = false;
+  });
+}
+
+function bringToFront() {
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
 }
 
 /* ---------------- export ---------------- */
@@ -189,6 +207,84 @@ async function installPhotoshopPanel() {
   }
 }
 
+/* ---------------- layers sent from the Photoshop panel ---------------- */
+
+let rendererReady = false;
+const pendingLayers: LayerHandoff[] = [];
+
+function flushLayers() {
+  if (!win || !rendererReady) return;
+  // Only the newest layer matters if several arrived while the window was loading.
+  const last = pendingLayers.pop();
+  pendingLayers.length = 0;
+  if (last) win.webContents.send("popart:layer", last);
+}
+
+function reply(res: ServerResponse, status: number, body: object) {
+  res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
+  res.end(JSON.stringify(body));
+}
+
+/** Only the panel talks to us: loopback host name (no DNS rebinding) and our own header (no plain browser form posts). */
+function trusted(req: IncomingMessage): boolean {
+  const host = String(req.headers.host ?? "").toLowerCase();
+  const okHost = host === `127.0.0.1:${HANDOFF_PORT}` || host === `localhost:${HANDOFF_PORT}`;
+  return okHost && req.headers[HANDOFF_HEADER] === "1";
+}
+
+function readBody(req: IncomingMessage): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on("data", (c: Buffer) => {
+      size += c.length;
+      if (size > HANDOFF_MAX_BYTES) {
+        reject(new Error("layer too large"));
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    req.on("error", reject);
+  });
+}
+
+function startHandoffServer() {
+  const server = createServer(async (req, res) => {
+    try {
+      const url = (req.url ?? "").split("?")[0];
+      if (!trusted(req)) return reply(res, 403, { error: "forbidden" });
+      if (req.method === "GET" && url === HANDOFF_PING) return reply(res, 200, { app: "popart", version: app.getVersion() });
+      if (req.method === "POST" && url === HANDOFF_LAYER) {
+        if (!String(req.headers["content-type"] ?? "").startsWith("application/json")) return reply(res, 415, { error: "expected JSON" });
+        const msg = parseHandoff(await readBody(req));
+        pendingLayers.push(msg);
+        flushLayers();
+        bringToFront();
+        return reply(res, 200, { ok: true });
+      }
+      reply(res, 404, { error: "not found" });
+    } catch (e) {
+      if (!res.headersSent) reply(res, 400, { error: String((e as Error)?.message ?? e) });
+    }
+  });
+  server.on("error", (e: NodeJS.ErrnoException) => {
+    // Another program holds the port; the app still works, only "Send to PopArt app" won't reach it.
+    console.error(`PopArt: can't listen on 127.0.0.1:${HANDOFF_PORT} (${e.code ?? e.message})`);
+  });
+  server.listen(HANDOFF_PORT, "127.0.0.1");
+}
+
+/** popart:// links start the app (the panel uses one when the app isn't running). */
+function registerScheme() {
+  if (!app.isPackaged) return;
+  // The portable build runs from a temporary folder; point the link at the .exe the user actually has.
+  const exe = process.env.PORTABLE_EXECUTABLE_FILE;
+  if (exe) app.setAsDefaultProtocolClient(HANDOFF_SCHEME, exe, []);
+  else app.setAsDefaultProtocolClient(HANDOFF_SCHEME);
+}
+
 /* ---------------- menu ---------------- */
 
 const send = (cmd: MenuCommand) => () => win?.webContents.send("popart:menu", cmd);
@@ -247,18 +343,15 @@ function buildMenu() {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on("second-instance", () => {
-    if (win) {
-      if (win.isMinimized()) win.restore();
-      win.focus();
-    }
-  });
+  app.on("second-instance", () => bringToFront());
   app.whenReady().then(() => {
     // Let the editor list the fonts installed on Windows (Local Font Access API). Nothing else is granted.
     session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === "local-fonts");
     session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === "local-fonts"));
     buildMenu();
     createWindow();
+    startHandoffServer();
+    registerScheme();
   });
   app.on("window-all-closed", () => app.quit());
 }

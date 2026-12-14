@@ -7,6 +7,10 @@ An Electron app that runs the same editor as the playground (`@popart/ui`) on th
 
 * Type text and pick any font installed on Windows: the family list and the style list (Regular, Bold, Condensed, Black...) come from your installed fonts, including per-user installs, and the exact face you pick is used.
 * Or open an SVG or PNG with **File > Open** (Ctrl+O), the **Load SVG or PNG** link, or by dropping a file on the preview.
+* Or send a layer from Photoshop: select a text, shape or pixel layer and click **Send to app** in the PopArt panel.
+  The app (started for you if it isn't running) loads the layer's outline and its text or fill colour as the face colour.
+  The app listens for this on `127.0.0.1:47823` only, and only answers requests that carry the panel's header;
+  it registers the `popart://` link so the panel can start it.
 * Shape it with the angle pad, presets, light, bevel and shadow controls.
 * Save your own looks under **My presets** (name + **Save**), and **Export… / Import…** them as `popart-presets.json`,
   the same file the Photoshop panel reads.

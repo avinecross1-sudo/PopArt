@@ -510,6 +510,49 @@ export async function readSelectionShape(): Promise<SelectionShape | null> {
   return out;
 }
 
+export interface LayerForApp {
+  kind: "text" | "shape" | "pixel";
+  name: string;
+  text?: string;
+  frontColor?: string;
+  shape: Shape;
+}
+
+/** Pixel layers are traced at most this large for the desktop app (it previews and exports from the outline). */
+const SEND_READ_PX = 2400;
+
+/**
+ * Read the selected layer (or the source of a selected PopArt result) for "Send to PopArt app".
+ * Like the preview read, it rolls every change back: no History step, the Work Path is untouched.
+ */
+export async function readSelectionForApp(): Promise<LayerForApp | null> {
+  const doc = app.activeDocument;
+  const active = doc?.activeLayers?.[0];
+  if (!active) return null;
+  const res = resultFor(doc, active);
+  const sourceId = res ? res.source : active.id;
+  const src = findLayer(doc.layers, sourceId) ?? active;
+  let out: LayerForApp | null = null;
+  await core.executeAsModal(
+    async (ctx: any) => {
+      const h = await ctx.hostControl.suspendHistory({ documentID: doc.id, name: "PopArt send" });
+      try {
+        const d = await layerDescriptor(sourceId);
+        const kind = kindFromDescriptor(d);
+        if (kind === "group" || kind === "none") return;
+        const shape = normalize(await readSourceShape(doc, sourceId, kind, [], { maxPixels: SEND_READ_PX }));
+        const text = typeof d.textKey?.textKey === "string" ? d.textKey.textKey.replace(/[\r\n]+/g, " ").trim() : undefined;
+        out = { kind, name: String(src.name ?? ""), text: text || undefined, frontColor: frontColorOf(d), shape };
+      } finally {
+        await ctx.hostControl.resumeHistory(h, false);
+        try { await play([D.selectLayer(active.id)]); } catch { /* keep going */ }
+      }
+    },
+    { commandName: "Send to PopArt app" },
+  );
+  return out;
+}
+
 /** Remove the PopArt result for the selection and leave the original layer where the group was. */
 export async function removeFromSelection(): Promise<boolean> {
   return modal("Remove PopArt", async () => {
@@ -564,6 +607,13 @@ export async function savePresetsFile(json: string, suggestedName: string): Prom
   if (!file) return null;
   await file.write(json);
   return file.name ?? suggestedName;
+}
+
+/** Open a URL with the system (used to start the PopArt app through popart://). Resolves to "" on success. */
+export async function openExternal(url: string, why: string): Promise<string> {
+  const shell = uxp.shell;
+  if (!shell?.openExternal) return "this Photoshop can't open links";
+  return (await shell.openExternal(url, why)) ?? "";
 }
 
 /** Let the user pick a presets file. Resolves to its text, or null when cancelled. */

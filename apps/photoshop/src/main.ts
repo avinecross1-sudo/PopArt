@@ -4,9 +4,10 @@ import {
   type PopParams, type PresetId,
 } from "@popart/engine";
 import {
-  applyToSelection, describeSelection, onSelectionChange, openPresetsFile, pickColor, readSelectionShape, removeFromSelection,
-  savePresetsFile, activeKey,
+  applyToSelection, describeSelection, onSelectionChange, openExternal, openPresetsFile, pickColor, readSelectionForApp,
+  readSelectionShape, removeFromSelection, savePresetsFile, activeKey,
 } from "./photoshop";
+import { makeHandoff, sendToApp } from "./sendToApp";
 import { drawPreview, sampleShape } from "./preview";
 import type { Shape } from "@popart/engine";
 
@@ -84,6 +85,36 @@ async function apply() {
     $("apply").removeAttribute("disabled");
     refreshSource();
     if (again) { again = false; apply(); }
+  }
+}
+
+// ------------------------------------------------------------ send to the desktop app
+
+async function send() {
+  if (busy) return;
+  busy = true;
+  const btn = $("send");
+  btn.setAttribute("disabled", "true");
+  status("Reading the layer…");
+  try {
+    const layer = await readSelectionForApp();
+    if (!layer || !layer.shape.length) {
+      status("Select a text, shape or pixel layer to send.", true);
+      return;
+    }
+    const msg = makeHandoff(layer.shape, layer);
+    const started = await sendToApp(
+      { fetch: (u, i) => fetch(u, i), openExternal, sleep: (ms) => new Promise((r) => setTimeout(r, ms)) },
+      msg,
+      () => status("Starting the PopArt app…"),
+    );
+    status(`Sent “${layer.name}” to the PopArt app${started ? " (started it)" : ""}.`);
+  } catch (e) {
+    status(String((e as Error)?.message ?? e), true);
+  } finally {
+    busy = false;
+    btn.removeAttribute("disabled");
+    refreshSource();
   }
 }
 
@@ -387,6 +418,7 @@ function init() {
   shadow.addEventListener("change", () => { params.shadowEnabled = shadow.checked; changed(); });
 
   $("apply").addEventListener("click", () => apply());
+  $("send").addEventListener("click", () => send());
   $("remove").addEventListener("click", async () => {
     try {
       const ok = await removeFromSelection();
