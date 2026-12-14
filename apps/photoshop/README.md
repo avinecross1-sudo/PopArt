@@ -7,7 +7,7 @@ A UXP panel for **Photoshop 2022 (23.0) and later on Windows**. It reads the sel
 
 ## Install
 
-**Quick (packaged):** double-click `popart-photoshop-0.3.2.ccx`. Creative Cloud installs it; then open
+**Quick (packaged):** double-click `popart-photoshop-0.3.3.ccx`. Creative Cloud installs it; then open
 **Plugins > PopArt 2.5D**. (Creative Cloud warns that the plugin isn't from the Marketplace.)
 The Windows installer of the standalone app offers the same install, and the app has **Help > Install Photoshop panel**.
 
@@ -15,7 +15,7 @@ To update, install the new `.ccx` over the old one. To uninstall, use Creative C
 If double-clicking does nothing, run Adobe's installer directly:
 
 ```bat
-"C:\Program Files\Common Files\Adobe\Adobe Desktop Common\RemoteComponents\UPI\UnifiedPluginInstallerAgent\UnifiedPluginInstallerAgent.exe" /install popart-photoshop-0.3.2.ccx
+"C:\Program Files\Common Files\Adobe\Adobe Desktop Common\RemoteComponents\UPI\UnifiedPluginInstallerAgent\UnifiedPluginInstallerAgent.exe" /install popart-photoshop-0.3.3.ccx
 ```
 
 **From source (for development):**
