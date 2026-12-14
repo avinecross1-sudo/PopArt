@@ -78,6 +78,10 @@ function find(list: FakeLayer[], id: number): FakeLayer | null {
 }
 
 let failOn = "";
+/** Simulate Photoshop builds that can't outline the text (missing font): "make path" answers with an error result. */
+let textOutlineError = "";
+/** Simulate builds that only return the Work Path when pathContents is asked for explicitly. */
+let workPathOnlyByProperty = false;
 function play(d: any): any {
   const t = d._target ?? [];
   if (failOn && d._obj === failOn) throw new Error(`simulated failure in ${failOn}`);
@@ -89,7 +93,11 @@ function play(d: any): any {
         return { layerKind: l.layerKind, name: l.name };
       }
       if (t[0]?._property === "workPath") {
-        if (!doc.workPath) throw new Error("no work path");
+        if (!doc.workPath) return { _obj: "error", message: "The object “work path” is not currently available.", result: -25922 };
+        return workPathOnlyByProperty ? {} : { pathContents: doc.workPath };
+      }
+      if (t[0]?._property === "pathContents" && t[1]?._property === "workPath") {
+        if (!doc.workPath) return { _obj: "error", message: "no work path", result: -25922 };
         return { pathContents: doc.workPath };
       }
       if (t[0]?._property === "layerID") return { layerID: doc.active!.id };
@@ -120,6 +128,7 @@ function play(d: any): any {
       return {};
     case "make": {
       if (t[0]?._ref === "path") {
+        if (textOutlineError) return { _obj: "error", message: textOutlineError, result: -25920 };
         doc.workPath = doc.active!.extra.glyphs;
         return {};
       }
@@ -323,5 +332,38 @@ describe("Send to PopArt app: reading the layer", () => {
     expect(again.name).toBe("POP");
     expect(again.shape.length).toBe(2);
     expect(doc.active).toBe(group);
+  });
+});
+
+describe("text layers Photoshop can't outline", () => {
+  const saved = shapeToPathContents([[{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 5, y: 5 }]]);
+
+  it("falls back to tracing the text's pixels and keeps the user's Work Path", async () => {
+    setupDoc();
+    doc.workPath = saved;
+    textOutlineError = "Could not complete your request because the font is missing.";
+    pixelCalls.length = 0;
+    try {
+      const r = await ps.applyToSelection({ ...DEFAULT_PARAMS, outputMode: "merged" }, { bodyAs: "shapes", maxFaceLayers: 300 });
+      expect(pixelCalls.length).toBe(1);
+      expect(r.notes.join(" ")).toMatch(/font is missing.*pixels were traced/);
+      expect(doc.workPath).toBe(saved);
+    } finally {
+      textOutlineError = "";
+    }
+  });
+
+  it("reads the Work Path on builds that only return pathContents when asked for it", async () => {
+    setupDoc();
+    workPathOnlyByProperty = true;
+    pixelCalls.length = 0;
+    try {
+      const r = (await ps.readSelectionForApp())!;
+      expect(r.shape.length).toBe(2);
+      expect(pixelCalls.length).toBe(0);
+      expect(doc.workPath).toBeNull();
+    } finally {
+      workPathOnlyByProperty = false;
+    }
   });
 });

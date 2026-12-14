@@ -18,6 +18,15 @@ const imaging = ps.imaging; // Photoshop 24.2+ only
 
 const play = (descs: D.Desc[]) => action.batchPlay(descs, { synchronousExecution: false, modalBehavior: "execute" });
 
+/** batchPlay reports most failures as an `{ _obj: "error" }` result instead of throwing. Turn those into exceptions. */
+async function playChecked(descs: D.Desc[]): Promise<any[]> {
+  const out = await play(descs);
+  for (const r of out ?? []) {
+    if (r?._obj === "error") throw new Error(String(r.message ?? `Photoshop error ${r.result ?? ""}`).trim());
+  }
+  return out;
+}
+
 export type SourceKind = "text" | "shape" | "pixel" | "group" | "none";
 
 export interface SourceInfo {
@@ -153,13 +162,19 @@ export async function describeSelection(): Promise<SourceInfo> {
   return { kind: kindFromDescriptor(d), name: src.name, layerId: src.id, viaResult: !!res };
 }
 
-async function saveWorkPath(): Promise<object | null> {
-  try {
-    const [r] = await play([D.getWorkPath()]);
-    return r?.pathContents ?? null;
-  } catch {
-    return null;
+/** The Work Path's contents, or null when there is none. */
+async function getWorkPathContents(): Promise<any | null> {
+  for (const desc of [D.getWorkPath(), D.getWorkPathContents()]) {
+    try {
+      const [r] = await playChecked([desc]);
+      if (r?.pathContents?.pathComponents) return r.pathContents;
+    } catch { /* no work path, or this form isn't supported: try the next */ }
   }
+  return null;
+}
+
+async function saveWorkPath(): Promise<object | null> {
+  return getWorkPathContents();
 }
 
 async function restoreWorkPath(saved: object | null) {
@@ -170,8 +185,7 @@ async function restoreWorkPath(saved: object | null) {
 }
 
 async function readWorkPath(doc: any): Promise<Shape> {
-  const [r] = await play([D.getWorkPath()]);
-  return pathContentsToShape(r?.pathContents, metrics(doc));
+  return pathContentsToShape(await getWorkPathContents(), metrics(doc));
 }
 
 /** Read the outline of a layer as an engine shape. Must run inside executeAsModal. */
@@ -191,12 +205,22 @@ export async function readSourceShape(doc: any, layerId: number, kind: SourceKin
   }
   if (kind === "text") {
     const saved = await saveWorkPath();
+    let why = "";
     try {
-      await play([D.workPathFromText()]);
-      return await readWorkPath(doc);
+      // Clear the Work Path first, so a failed conversion can't leave an older path to be read as the text.
+      try { await play([D.deleteWorkPath()]); } catch { /* there was none */ }
+      await playChecked([D.workPathFromText()]);
+      const s = await readWorkPath(doc);
+      if (s.length) return s;
+      why = "the outline came back empty";
+    } catch (e) {
+      why = String((e as Error)?.message ?? e);
     } finally {
       await restoreWorkPath(saved);
     }
+    // Typically a font that isn't installed on this computer: Photoshop still shows the text, but won't outline it.
+    notes.push(`Photoshop couldn't turn the text into outlines (${why}), so its pixels were traced instead. If the font is missing, install it for crisp vector edges.`);
+    return readPixels(doc, layerId, notes, opts);
   }
   return readPixels(doc, layerId, notes, opts);
 }

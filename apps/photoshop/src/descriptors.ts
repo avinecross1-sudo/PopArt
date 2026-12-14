@@ -22,6 +22,11 @@ export const setWorkPath = (pathContents: object): Desc => ({
 });
 
 export const getWorkPath = (): Desc => ({ _obj: "get", _target: [{ _ref: "path", _property: "workPath" }] });
+/** Same, asking for the pathContents property explicitly (some Photoshop builds only return it this way). */
+export const getWorkPathContents = (): Desc => ({
+  _obj: "get",
+  _target: [{ _property: "pathContents" }, { _ref: "path", _property: "workPath" }],
+});
 export const deleteWorkPath = (): Desc => ({ _obj: "delete", _target: [{ _ref: "path", _property: "workPath" }] });
 
 /** Text layer outlines -> Work Path (the text layer stays live). The text layer must be the active layer. */
