@@ -26,7 +26,7 @@ const SLIDERS: Record<NumKey, { min: number; max: number; step: number; fmt: (v:
   shadowOpacity: { min: 0, max: 1, step: 0.05, fmt: (v) => `${Math.round(v * 100)}%` },
 };
 
-interface UiState { bodyAs: "shapes" | "smartObject"; live: boolean }
+interface UiState { bodyAs: "shapes" | "smartObject" }
 
 function load<T>(key: string, fallback: T): T {
   try {
@@ -38,7 +38,9 @@ function load<T>(key: string, fallback: T): T {
 }
 
 let params: PopParams = load(PARAMS_KEY, { ...DEFAULT_PARAMS });
-const ui: UiState = load(UI_KEY, { bodyAs: "shapes", live: false } as UiState);
+const ui: UiState = load(UI_KEY, { bodyAs: "shapes" } as UiState);
+// Older versions saved a "live" flag that re-applied on every change; settings now only apply on Apply.
+delete (ui as { live?: boolean }).live;
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
 // ------------------------------------------------------------ status
@@ -151,13 +153,10 @@ async function readPreviewShape() {
   }
 }
 
-let liveTimer: ReturnType<typeof setTimeout> | null = null;
+/** A setting changed: remember it and redraw the panel preview. The document only changes on Apply. */
 function changed() {
   localStorage.setItem(PARAMS_KEY, JSON.stringify(params));
   redraw();
-  if (!ui.live) return;
-  if (liveTimer) clearTimeout(liveTimer);
-  liveTimer = setTimeout(apply, 450);
 }
 
 // ------------------------------------------------------------ angle pad
@@ -386,10 +385,6 @@ function init() {
   const shadow = $("shadowEnabled") as HTMLInputElement;
   shadow.checked = params.shadowEnabled;
   shadow.addEventListener("change", () => { params.shadowEnabled = shadow.checked; changed(); });
-
-  const live = $("live") as HTMLInputElement;
-  live.checked = ui.live;
-  live.addEventListener("change", () => { ui.live = live.checked; saveUi(); if (ui.live) apply(); });
 
   $("apply").addEventListener("click", () => apply());
   $("remove").addEventListener("click", async () => {

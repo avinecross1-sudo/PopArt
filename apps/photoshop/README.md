@@ -7,7 +7,7 @@ A UXP panel for **Photoshop 2022 (23.0) and later on Windows**. It reads the sel
 
 ## Install
 
-**Quick (packaged):** double-click `popart-photoshop-0.3.0.ccx`. Creative Cloud installs it; then open
+**Quick (packaged):** double-click `popart-photoshop-0.3.1.ccx`. Creative Cloud installs it; then open
 **Plugins > PopArt 2.5D**. (Creative Cloud warns that the plugin isn't from the Marketplace.)
 The Windows installer of the standalone app offers the same install, and the app has **Help > Install Photoshop panel**.
 
@@ -15,7 +15,7 @@ To update, install the new `.ccx` over the old one. To uninstall, use Creative C
 If double-clicking does nothing, run Adobe's installer directly:
 
 ```bat
-"C:\Program Files\Common Files\Adobe\Adobe Desktop Common\RemoteComponents\UPI\UnifiedPluginInstallerAgent\UnifiedPluginInstallerAgent.exe" /install popart-photoshop-0.3.0.ccx
+"C:\Program Files\Common Files\Adobe\Adobe Desktop Common\RemoteComponents\UPI\UnifiedPluginInstallerAgent\UnifiedPluginInstallerAgent.exe" /install popart-photoshop-0.3.1.ccx
 ```
 
 **From source (for development):**
@@ -35,7 +35,8 @@ In **UXP Developer Tool** (install it from Creative Cloud): *Add Plugin* > pick 
 2. Set the angle pad (direction and depth), perspective, colours, light, bevel and shadow, or pick a preset.
 3. Watch the **preview box** at the top (Photoshop 2023 and later; hidden on 2022). It redraws as you change
    anything. Click it to re-read the layer after you edit the text or shape.
-4. Press **Apply**. With **Live** on, every change re-applies in the document after a short pause.
+4. Press **Apply**. Changing settings only updates the preview; the document changes when you press **Apply**.
+   With a PopArt result selected, **Apply** re-applies it with the current settings.
 5. Keep looks you like under **My presets**: type a name, **Save**; pick it from the list later. **Export…** and
    **Import…** move them as `popart-presets.json`, the same file the standalone app uses. (The panel asks Photoshop
    for file access only through these Save/Open dialogs.)

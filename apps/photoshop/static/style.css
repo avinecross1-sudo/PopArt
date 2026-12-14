@@ -79,7 +79,7 @@ input.num {
 .seg button.on { background: #2563eb; border-color: #2563eb; color: #fff; }
 
 .actions { display: flex; flex-direction: row; align-items: center; margin-top: 12px; }
-.actions .check { flex-grow: 1; }
+.actions { justify-content: flex-end; }
 .actions button.primary { background: #2563eb; border-color: #2563eb; color: #fff; padding: 5px 16px; margin-right: 0; }
 .actions button:disabled { opacity: 0.5; }
 
